@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return signedIn() && request.auth.token.email == 'andrewmaher434@gmail.com';
+    }
+    function isEditor() {
+      return isAdmin() || (signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'editor');
+    }
+
+    match /users/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      // A user may create only their own viewer profile; only the admin can assign roles.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'viewer';
+      allow update, delete: if isAdmin();
+    }
+
+    match /settings/{document} {
+      allow read: if signedIn();
+      allow create, update, delete: if isEditor();
+    }
+
+    match /attendance/{sessionId} {
+      allow read, create, update, delete: if signedIn();
+    }
+  }
+}
