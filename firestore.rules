@@ -5,13 +5,25 @@ service cloud.firestore {
       return request.auth != null;
     }
     function isAdmin() {
-      return signedIn() && request.auth.token.email == 'andrewmaher434@gmail.com';
+      return signedIn()
+        && request.auth.token.email is string
+        && (
+          request.auth.token.email == 'andrewmaher434@gmail.com'
+          || (
+            exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
+            && get(/databases/$(database)/documents/admins/$(request.auth.token.email)).data.role == 'admin'
+          )
+        );
     }
     function isEditor() {
       return isAdmin() || (signedIn()
         && request.auth.token.firebase.sign_in_provider != 'anonymous'
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'editor');
+    }
+
+    match /admins/{adminEmail} {
+      allow read, write: if false;
     }
 
     match /users/{uid} {
