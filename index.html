@@ -507,7 +507,7 @@ function renderBirthdays(){
   $('birthdayEmpty').classList.toggle('hidden',sorted.length>0);
   sorted.forEach(person=>{
     const birthday=birthdayValue(person.birthday),[currentMonth='',currentDay='']=birthday?birthday.split('-'):[],tr=document.createElement('tr');
-    tr.innerHTML=`<td class="code" data-label="الكود">${esc(person.code)}</td><td data-label="اسم الخادم">${esc(person.name)}</td><td data-label="تاريخ الميلاد"><div class="birthday-actions"><select class="birthday-date birthday-month" aria-label="شهر ميلاد ${esc(person.name)}"><option value="">الشهر</option>${months.map((month,index)=>{const value=String(index+1).padStart(2,'0');return `<option value="${value}" ${currentMonth===value?'selected':''}>${month}</option>`}).join('')}</select><select class="birthday-date birthday-day" aria-label="يوم ميلاد ${esc(person.name)}"><option value="">اليوم</option>${Array.from({length:31},(_,index)=>{const value=String(index+1).padStart(2,'0');return `<option value="${value}" ${currentDay===value?'selected':''}>${index+1}</option>`}).join('')}</select></div></td><td data-label="الإجراء"><button type="button" data-save-birthday>حفظ التاريخ</button></td>`;
+    tr.innerHTML=`<td class="code">${esc(person.code)}</td><td>${esc(person.name)}</td><td><div class="birthday-actions"><select class="birthday-date birthday-month" aria-label="شهر ميلاد ${esc(person.name)}"><option value="">الشهر</option>${months.map((month,index)=>{const value=String(index+1).padStart(2,'0');return `<option value="${value}" ${currentMonth===value?'selected':''}>${month}</option>`}).join('')}</select><select class="birthday-date birthday-day" aria-label="يوم ميلاد ${esc(person.name)}"><option value="">اليوم</option>${Array.from({length:31},(_,index)=>{const value=String(index+1).padStart(2,'0');return `<option value="${value}" ${currentDay===value?'selected':''}>${index+1}</option>`}).join('')}</select></div></td><td><button type="button" data-save-birthday>حفظ التاريخ</button></td>`;
     const save=tr.querySelector('[data-save-birthday]');
     if(save)save.onclick=()=>{
       const month=tr.querySelector('.birthday-month').value,day=tr.querySelector('.birthday-day').value;
@@ -554,7 +554,7 @@ function calendarBirthdayDate(value){
   let year=new Date().getFullYear();
   while(true){
     const date=new Date(Date.UTC(year,month-1,day));
-    if(date.getUTCMonth()===month-1&&date.getUTCDate()===day)return`${year}${value.replace('-','')}`;
+    if(date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day)return`${year}${value.replace('-','')}`;
     year++;
   }
 }
@@ -590,11 +590,9 @@ function render(){
 
       const tdCode=document.createElement('td');
       tdCode.className='code';
-      tdCode.dataset.label='الكود';
       tdCode.textContent=pCode;
 
       const tdName=document.createElement('td');
-      tdName.dataset.label='الاسم';
       const nameBox=document.createElement('div');
       nameBox.className='actions';
       let editField=null;
@@ -628,18 +626,15 @@ function render(){
       tdName.appendChild(nameBox);
 
       const tdStatus=document.createElement('td');
-      tdStatus.dataset.label='الحالة';
       const badge=document.createElement('span');
       badge.className=`status ${r?'present':'absent'}`;
       badge.textContent=r?'حاضر':'لم يسجل';
       tdStatus.appendChild(badge);
 
       const tdTime=document.createElement('td');
-      tdTime.dataset.label='وقت التسجيل';
       tdTime.textContent=r?r.time:'—';
 
       const tdActions=document.createElement('td');
-      tdActions.dataset.label='الإجراء';
       const actBox=document.createElement('div');
       actBox.className='actions';
       if(isEditing){
@@ -785,7 +780,7 @@ function renderStats(){
   lastStatsRows.forEach(item=>{
     const tr=document.createElement('tr');
     if(item.isTop)tr.className='top-att-row';
-    tr.innerHTML=`<td class="code" data-label="الكود">${esc(item.code)}</td><td data-label="اسم الخادم">${esc(item.name)}</td><td data-label="الثلاثاء">${item.tuesday}</td><td data-label="الجمعة">${item.friday}</td><td data-label="أخرى">${item.other}</td><td data-label="الإجمالي"><strong>${item.total}</strong></td>`;
+    tr.innerHTML=`<td class="code">${esc(item.code)}</td><td>${esc(item.name)}</td><td>${item.tuesday}</td><td>${item.friday}</td><td>${item.other}</td><td><strong>${item.total}</strong></td>`;
     $('statsRows').appendChild(tr);
   });
 }
@@ -845,7 +840,7 @@ function renderMonthlyReport(){
     const tr=document.createElement('tr');
     if(item.isTop)tr.className='top-att-row';
     else if(item.isLow)tr.className='low-att-row';
-    tr.innerHTML=`<td class="code" data-label="الكود">${esc(item.code)}</td><td data-label="اسم الخادم">${esc(item.name)}</td><td data-label="مرات الحضور"><strong>${item.attended}</strong></td><td data-label="من إجمالي الاجتماعات">${item.attended} من ${item.sessions}</td><td data-label="النسبة"><span class="pct-badge ${percentBadgeClass(item.percent)}">${item.percent}%</span></td>`;
+    tr.innerHTML=`<td class="code">${esc(item.code)}</td><td>${esc(item.name)}</td><td><strong>${item.attended}</strong></td><td>${item.attended} من ${item.sessions}</td><td><span class="pct-badge ${percentBadgeClass(item.percent)}">${item.percent}%</span></td>`;
     $('reportRows').appendChild(tr);
   });
 }
