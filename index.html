@@ -49,7 +49,11 @@ tr:last-child td{border-bottom:0}
 .pct-high{background:#e3f5ea;color:#1c643a}
 .pct-mid{background:#fff6e0;color:#8a5a00}
 .pct-low{background:#fff0ee;color:#a33d31}
-.top-att-row td{background:#f4fbf6!important}
+.top-att-row td{background:#f2fbf5!important}
+.low-att-row td{background:#fffaf9!important}
+.quick-strip{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.quick-chip{padding:8px 12px;border-radius:10px;background:#f4f8f5;border:1px solid #dce8e0;font-size:13px;color:#244537}
+.quick-chip strong{color:#173b32}
 .actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .actions button{padding:7px 10px;font-size:13px}
 .pencil-btn{padding:5px 9px!important;font-size:13px!important;line-height:1.2}
@@ -217,6 +221,10 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         <div class="stat-box"><span>خدمات أو اجتماعات أخرى</span><strong id="otherSessions">0</strong></div>
         <div class="stat-box"><span>إجمالي مرات حضور الخدام</span><strong id="totalAttendances">0</strong></div>
       </div>
+      <div class="quick-strip" id="statsHighlights">
+        <div class="quick-chip">الأعلى حضورًا: <strong id="topServantOverall">—</strong></div>
+        <div class="quick-chip">متوسط الحضور لكل خادم: <strong id="avgServantOverall">0</strong></div>
+      </div>
     </section>
 
     <section class="card">
@@ -243,6 +251,10 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         <button id="runReport" type="button">عرض الحضور</button>
       </div>
       <div id="reportTotal" class="report-total">اختر الفترة لعرض التقرير.</div>
+      <div class="quick-strip" id="reportHighlights">
+        <div class="quick-chip">الأعلى في الفترة: <strong id="topServantPeriod">—</strong></div>
+        <div class="quick-chip">متوسط النسبة في الفترة: <strong id="avgPercentPeriod">0%</strong></div>
+      </div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>الكود</th><th>اسم الخادم</th><th>مرات الحضور</th><th>من إجمالي الاجتماعات</th><th>النسبة</th></tr></thead>
@@ -743,6 +755,21 @@ function renderStats(){
   $('otherSessions').textContent=os;
   $('totalAttendances').textContent=total;
 
+  const avgOverall=people.length?(total/people.length).toFixed(1):'0';
+  $('avgServantOverall').textContent=avgOverall;
+
+  const allTotals=people.map(p=>{
+    const c=counts[p.code];
+    return{name:p.name,sum:c.tuesday+c.friday+c.other};
+  });
+  const maxOverall=allTotals.reduce((m,x)=>Math.max(m,x.sum),0);
+  if(maxOverall>0){
+    const topNames=allTotals.filter(x=>x.sum===maxOverall).map(x=>x.name);
+    $('topServantOverall').textContent=`${topNames.join('، ')} (${maxOverall})`;
+  }else{
+    $('topServantOverall').textContent='—';
+  }
+
   const q=($('statsSearch')?.value||'').trim().toLocaleLowerCase('ar');
   const sortMode=$('statsSort')?.value||'code';
   const filtered=people.filter(p=>p.name.toLocaleLowerCase('ar').includes(q)||p.code.toLocaleLowerCase('ar').includes(q));
@@ -750,14 +777,10 @@ function renderStats(){
     const c=counts[p.code];
     return c.tuesday+c.friday+c.other;
   });
-  const maxTotal=list.reduce((m,p)=>{
-    const c=counts[p.code],sum=c.tuesday+c.friday+c.other;
-    return Math.max(m,sum);
-  },0);
 
   lastStatsRows=list.map(p=>{
     const c=counts[p.code],sum=c.tuesday+c.friday+c.other;
-    return{code:p.code,name:p.name,tuesday:c.tuesday,friday:c.friday,other:c.other,total:sum,isTop:maxTotal>0&&sum===maxTotal};
+    return{code:p.code,name:p.name,tuesday:c.tuesday,friday:c.friday,other:c.other,total:sum,isTop:maxOverall>0&&sum===maxOverall};
   });
 
   $('statsRows').innerHTML='';
@@ -776,6 +799,8 @@ function renderMonthlyReport(){
     $('reportTotal').textContent='راجع السنة ونطاق الشهور؛ يجب أن يكون شهر البداية قبل شهر النهاية أو مساويًا له.';
     $('reportRows').innerHTML='';
     $('reportEmpty').classList.add('hidden');
+    $('topServantPeriod').textContent='—';
+    $('avgPercentPeriod').textContent='0%';
     lastReportRows=[];
     lastReportPeriod='';
     return;
@@ -795,15 +820,26 @@ function renderMonthlyReport(){
   lastReportPeriod=`${year}-${String(from).padStart(2,'0')}-to-${String(to).padStart(2,'0')}`;
   $('reportTotal').textContent=`الفترة: ${period} — إجمالي الاجتماعات والخدمات المسجلة: ${sessions}`;
 
+  const maxAttended=people.reduce((m,p)=>Math.max(m,counts[p.code]),0);
+  if(sessions>0&&maxAttended>0){
+    const topPeriod=people.filter(p=>counts[p.code]===maxAttended).map(p=>p.name);
+    const topPct=Math.round(maxAttended/sessions*100);
+    $('topServantPeriod').textContent=`${topPeriod.join('، ')} (${maxAttended} / ${topPct}%)`;
+  }else{
+    $('topServantPeriod').textContent='—';
+  }
+
+  const avgPct=sessions&&people.length?Math.round(people.reduce((acc,p)=>acc+(counts[p.code]/sessions*100),0)/people.length):0;
+  $('avgPercentPeriod').textContent=`${avgPct}%`;
+
   const q=($('reportSearch')?.value||'').trim().toLocaleLowerCase('ar');
   const sortMode=$('reportSort')?.value||'code';
   const filtered=people.filter(p=>p.name.toLocaleLowerCase('ar').includes(q)||p.code.toLocaleLowerCase('ar').includes(q));
   const list=sortByMetric(filtered,sortMode,p=>counts[p.code]);
-  const maxAttended=list.reduce((m,p)=>Math.max(m,counts[p.code]),0);
 
   lastReportRows=list.map(p=>{
     const attended=counts[p.code],percent=sessions?Math.round(attended/sessions*100):0;
-    return{code:p.code,name:p.name,attended,sessions,percent,isTop:maxAttended>0&&attended===maxAttended};
+    return{code:p.code,name:p.name,attended,sessions,percent,isTop:maxAttended>0&&attended===maxAttended,isLow:sessions>0&&percent<40};
   });
 
   $('reportRows').innerHTML='';
@@ -811,6 +847,7 @@ function renderMonthlyReport(){
   lastReportRows.forEach(item=>{
     const tr=document.createElement('tr');
     if(item.isTop)tr.className='top-att-row';
+    else if(item.isLow)tr.className='low-att-row';
     tr.innerHTML=`<td class="code" data-label="الكود">${esc(item.code)}</td><td data-label="اسم الخادم">${esc(item.name)}</td><td data-label="مرات الحضور"><strong>${item.attended}</strong></td><td data-label="من إجمالي الاجتماعات">${item.attended} من ${item.sessions}</td><td data-label="النسبة"><span class="pct-badge ${percentBadgeClass(item.percent)}">${item.percent}%</span></td>`;
     $('reportRows').appendChild(tr);
   });
@@ -927,18 +964,20 @@ $('exportBirthdays').onclick=exportBirthdaysCalendar;
 
 $('exportBtn').onclick=()=>{
   const q=($('search')?.value||'').trim().toLocaleLowerCase('ar'),records=attendance[key()]||{},list=people.filter(p=>String(p.name||'').toLocaleLowerCase('ar').includes(q)||String(p.code||'').includes(q));
-  const rows=[['الكود','الاسم','الحالة','وقت التسجيل'],...list.map(p=>[p.code,p.name,records[p.code]?'حاضر':'لم يسجل',records[p.code]?.time||''])];
-  downloadCsv(`attendance-${$('date').value||'sheet'}.csv`,rows);
+  const meetingName=type()||'',sheetDate=$('date').value||'';
+  const rows=[['الاجتماع أو الخدمة','التاريخ','الكود','الاسم','الحالة','وقت التسجيل'],...list.map(p=>[meetingName,sheetDate,p.code,p.name,records[p.code]?'حاضر':'لم يسجل',records[p.code]?.time||''])];
+  downloadCsv(`attendance-${sheetDate||'sheet'}.csv`,rows);
 };
 
 $('exportReportBtn').onclick=()=>{
-  const rows=[['الكود','اسم الخادم','مرات الحضور','من إجمالي الاجتماعات','النسبة'],...lastReportRows.map(r=>[r.code,r.name,r.attended,`${r.attended} من ${r.sessions}`,`${r.percent}%`])];
+  const rows=[['الفترة','الكود','اسم الخادم','مرات الحضور','من إجمالي الاجتماعات','النسبة'],...lastReportRows.map(r=>[lastReportPeriod||'',r.code,r.name,r.attended,`${r.attended} من ${r.sessions}`,`${r.percent}%`])];
   downloadCsv(`report-${lastReportPeriod||'period'}.csv`,rows);
 };
 
 $('exportStatsBtn').onclick=()=>{
-  const rows=[['الكود','اسم الخادم','الثلاثاء','الجمعة','أخرى','الإجمالي'],...lastStatsRows.map(r=>[r.code,r.name,r.tuesday,r.friday,r.other,r.total])];
-  downloadCsv(`stats-total-${new Date().toISOString().slice(0,10)}.csv`,rows);
+  const exportDate=new Date().toISOString().slice(0,10);
+  const rows=[['تاريخ التصدير','الكود','اسم الخادم','الثلاثاء','الجمعة','أخرى','الإجمالي'],...lastStatsRows.map(r=>[exportDate,r.code,r.name,r.tuesday,r.friday,r.other,r.total])];
+  downloadCsv(`stats-total-${exportDate}.csv`,rows);
 };
 
 document.querySelectorAll('#tabs button').forEach(btn=>{
