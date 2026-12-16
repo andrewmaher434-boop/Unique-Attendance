@@ -13,10 +13,12 @@ body{margin:0}
 .top,.wrap{position:relative;z-index:1}
 .top{background:linear-gradient(130deg,#173b32,#24634e);color:white;padding:22px 20px 26px}
 .wrap{max-width:980px;margin:auto}
+.top-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .top-head{display:flex;align-items:center;gap:14px}
 .top-logo{width:64px;height:64px;object-fit:contain;border-radius:12px;background:#fff;padding:4px;flex:none}
 .top h1{margin:0;font-size:clamp(25px,5vw,36px)}
 .ver-badge{font-size:12px;background:#ffffff24;padding:3px 9px;border-radius:999px;margin-right:8px;vertical-align:middle}
+.top-logout{background:#fff0ee!important;color:#a33d31!important;border:1px solid #f1d0cb!important;padding:8px 14px;font-size:13px}
 .card{background:rgba(255,255,255,.92);border:1px solid #e3ebe6;border-radius:16px;padding:20px;margin-top:18px;box-shadow:0 6px 24px #153d2b0a}
 .controls,.auth-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
 .field{display:grid;gap:6px;min-width:170px;flex:1}
@@ -94,6 +96,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 @media(max-width:600px){
   .top{padding:18px 16px 22px}
   .top-logo{width:52px;height:52px}
+  .top-bar{align-items:flex-start}
   .card{padding:15px;margin-top:13px}
   .controls>*{width:100%}
   .toolbar{align-items:stretch}
@@ -109,9 +112,12 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 <div class="watermark" aria-hidden="true"></div>
 <header class="top">
   <div class="wrap">
-    <div class="top-head">
-      <img class="top-logo" src="1.png" alt="شعار الفريق">
-      <h1>حضور الخدام <span class="ver-badge">v2.5</span></h1>
+    <div class="top-bar">
+      <div class="top-head">
+        <img class="top-logo" src="1.png" alt="شعار الفريق">
+        <h1>حضور الخدام <span class="ver-badge">v2.5</span></h1>
+      </div>
+      <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
     </div>
     <nav id="tabs" class="tabs hidden" aria-label="التنقل بين الصفحات">
       <button type="button" class="active" data-page="attendancePage">تسجيل الحضور</button>
@@ -121,18 +127,16 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
   </div>
 </header>
 
-<section class="card auth-card">
+<section id="authCard" class="card auth-card">
   <h2 style="font-size:19px;margin:0 0 12px">الدخول إلى سجل الحضور</h2>
   <form id="authForm" class="auth-row">
     <div class="field"><label for="email">بريد الأدمن الإلكتروني</label><input id="email" type="email" autocomplete="username"></div>
     <div class="field"><label for="password">كلمة مرور الأدمن</label><input id="password" type="password" autocomplete="current-password"></div>
     <button id="loginBtn" type="submit">دخول الأدمن</button>
     <button id="signupBtn" class="secondary" type="button">إنشاء حساب ببريد وكلمة مرور</button>
-    <button id="logoutBtn" class="danger hidden" type="button">تسجيل الخروج</button>
   </form>
   <button id="guestBtn" type="button" style="margin-top:12px">دخول عادي بدون كلمة مرور</button>
   <div id="authMessage" class="msg" role="status">للدخول السريع، اضغط «دخول عادي بدون كلمة مرور».</div>
-  <p id="accountInfo" class="note hidden"></p>
 </section>
 
 <main id="app" class="wrap hidden">
@@ -293,7 +297,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
 import{getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signInAnonymously,signOut,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
-import{getFirestore,collection,doc,getDoc,getDocs,setDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
+import{getFirestore,collection,doc,getDoc,getDocs,setDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 
 const firebaseConfig={apiKey:'AIzaSyB5jJDkAywfrqDdJTANqdiE5aSgVaZTq1A',authDomain:'unique-attendance.firebaseapp.com',projectId:'unique-attendance',storageBucket:'unique-attendance.firebasestorage.app',messagingSenderId:'233925150534',appId:'1:233925150534:web:d21592c829e09fffba4747',measurementId:'G-W63JQ3XS1J'};
 const ADMIN_EMAIL='andrewmaher434@gmail.com',EXTRA_EDITORS=['remonda.rauof.aziz@gmail.com'],months=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'],initialNames=['يوستينا عماد','كريستين سعيد','ميراندا','نيفين جورج','يوستينا ظريف','ليديا مدحت','نرمين مجدي 1','نرمين ابراهيم','ميرنا جميل','كيرلس يسي','منى وجدي','ماريان برسوم','ريموندا رووف','مارينا فايز','هالة فواد','دينا جمال','شيرين وصفي','نرمين مجدي 2','كيرلس رفعت','هاني نصيف','ماري','ميريام فيكتور','فيرنا','روشان سمعان','أندرو ماهر','سماح','ماري توني','مارينا بنيامين','مريم سدراك','تريزه سمير'];
@@ -787,7 +791,7 @@ $('guestBtn').onclick=async()=>{
   finally{busy(false);}
 };
 
-$('logoutBtn').onclick=async()=>{
+$('topLogoutBtn').onclick=async()=>{
   try{await signOut(auth);}
   catch(x){message(err(x),true);}
 };
@@ -853,12 +857,12 @@ onAuthStateChanged(auth,async user=>{
   unsubscribeUsers=null;
   if(!user){
     isAdmin=canAdd=isGuest=false;
+    $('authCard').classList.remove('hidden');
     $('app').classList.add('hidden');
     $('tabs').classList.add('hidden');
     $('addCard').classList.add('hidden');
     $('adminCard').classList.add('hidden');
-    $('logoutBtn').classList.add('hidden');
-    $('accountInfo').classList.add('hidden');
+    $('topLogoutBtn').classList.add('hidden');
     message('للدخول السريع، اضغط «دخول عادي بدون كلمة مرور».');
     return;
   }
@@ -874,14 +878,12 @@ onAuthStateChanged(auth,async user=>{
     }catch(_){}
   }
   canAdd=isAdmin||hasExtra;
-  $('logoutBtn').classList.remove('hidden');
+  $('authCard').classList.add('hidden');
+  $('topLogoutBtn').classList.remove('hidden');
   $('app').classList.remove('hidden');
   $('tabs').classList.remove('hidden');
   $('addCard').classList.toggle('hidden',!canAdd);
   $('adminCard').classList.toggle('hidden',!isAdmin);
-  $('accountInfo').classList.remove('hidden');
-  $('accountInfo').textContent=isGuest?'مسجل كزائر بدون كلمة مرور.':`الحساب: ${user.email} (${isAdmin?'أدمن':canAdd?'محرر':'مشاهد'})`;
-  message(isGuest?'تم الدخول كزائر بنجاح.':'تم تسجيل الدخول بنجاح.');
   syncMobileSections();
   await loadData();
   if(isAdmin){
