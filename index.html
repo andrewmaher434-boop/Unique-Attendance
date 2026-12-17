@@ -100,7 +100,6 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
   .actions button{white-space:nowrap}
   .remove-btn{margin-inline-start:8px}
 }
-
 @media(max-width:600px){
   .top{padding:18px 16px 22px}
   .top-logo{width:52px;height:52px}
@@ -223,7 +222,6 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         <div class="quick-chip">متوسط الحضور لكل خادم: <strong id="avgServantOverall">0</strong></div>
       </div>
     </section>
-
     <section class="card">
       <div class="toolbar">
         <div>
@@ -401,7 +399,6 @@ function renumberPeople(list){
     return birthday?{name:person.name,code,birthday}:{name:person.name,code};
   });
 }
-
 function remapAttendanceRecords(records,oldToNewCode){
   if(!records||typeof records!=='object')return{};
   const out={};
@@ -573,6 +570,21 @@ function exportBirthdaysCalendar(){
   $('birthdayMessage').textContent=`تم تنزيل تقويم ${entries.length} عيد ميلاد. استورده في Google Calendar وفعّل إشعارات التقويم على هاتفك.`;
 }
 
+function normalizeTamamText(value){
+  return String(value||'')
+    .replace(/[\u064B-\u065F\u0670]/g,'')
+    .replace(/[أإآ]/g,'ا')
+    .replace(/ة/g,'ه')
+    .replace(/ى/g,'ي')
+    .replace(/\s+/g,' ')
+    .trim()
+    .toLowerCase();
+}
+
+function isTamamConfirmation(value){
+  return normalizeTamamText(value)==='تمام';
+}
+
 function startEdit(code){editingCode=String(code);render();}
 
 function render(){
@@ -679,10 +691,10 @@ function render(){
 
 async function removePerson(person){
   if(!canAdd)return;
-  const typed=prompt(`تأكيد إزالة «${person.name}» من الكشف:\nاكتب كلمة (إزالة) للمتابعة، وسيتم إعادة ترقيم باقي الخدام تلقائيًا.`);
+  const typed=prompt(`تأكيد إزالة «${person.name}» من الكشف:\nاكتب كلمة (تمام) للمتابعة، وسيتم إعادة ترقيم باقي الخدام تلقائيًا.`);
   if(typed===null)return;
-  if(typed.trim()!=='إزالة'){
-    message('تم إلغاء الإزالة؛ يجب كتابة كلمة «إزالة» للتأكيد.',true);
+  if(!isTamamConfirmation(typed)){
+    message('تم إلغاء الإزالة؛ يجب كتابة كلمة «تمام» للتأكيد.',true);
     return;
   }
 
