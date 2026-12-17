@@ -176,6 +176,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         <div class="pill">الحضور: <span id="presentCount">0</span></div>
         <div class="pill">المتبقي: <span id="remaining">0</span></div>
       </div>
+      <div id="appNotice" class="msg hidden" role="status"></div>
     </section>
 
     <section class="card">
@@ -370,8 +371,15 @@ syncMobileSections();
 window.addEventListener('resize',syncMobileSections);
 
 function message(text,error=false){
-  $('authMessage').textContent=text;
-  $('authMessage').style.background=error?'#fff0ee':'#edf5ef';
+  const targets=[$('appNotice'),$('authMessage')].filter(Boolean);
+  for(const el of targets){
+    el.textContent=text;
+    el.style.background=error?'#fff0ee':'#edf5ef';
+    el.style.color=error?'#a33d31':'#19352e';
+    if(el.id==='appNotice'){
+      el.classList.toggle('hidden',!text);
+    }
+  }
 }
 function err(e){
   const m={'auth/admin-restricted-operation':'فعّل Anonymous من Firebase Authentication > Sign-in method.','auth/operation-not-allowed':'فعّل طريقة الدخول المطلوبة من Firebase Console.','permission-denied':'لا توجد صلاحية؛ تحقق من نشر قواعد Firestore.','auth/invalid-credential':'بيانات الأدمن غير صحيحة.'};
@@ -475,9 +483,9 @@ async function saveInlineName(person,newVal){
   const oldName=person.name;
   person.name=trimmed;
   editingCode=null;
+  syncAllViews();
   try{
     await saveRoster();
-    syncAllViews();
     message(`تم تحديث الاسم من «${oldName}» إلى «${trimmed}» وتحديثه في باقي التابات.`);
   }catch(e){
     person.name=oldName;
@@ -681,9 +689,10 @@ function render(){
       tbody.appendChild(tr);
     });
 
+    const presentCount=Object.keys(records).length;
     $('total').textContent=people.length;
-    $('presentCount').textContent=Object.keys(records).length;
-    $('remaining').textContent=Math.max(0,people.length-Object.keys(records).length);
+    $('presentCount').textContent=presentCount;
+    $('remaining').textContent=Math.max(0,people.length-presentCount);
     if(focusInput){setTimeout(()=>{focusInput.focus();focusInput.select();},0);}
     renderStats();
   }catch(e){message(err(e),true);}
@@ -715,11 +724,13 @@ async function removePerson(person){
   }
   if(editingCode===person.code)editingCode=null;
 
+  syncAllViews();
+  message(`تمت إزالة «${person.name}» من الكشف وتحديث الترقيم فورًا.`);
+
   try{
     await saveRoster();
     await saveAllSessions();
-    syncAllViews();
-    message(`تمت إزالة «${person.name}» وإعادة ترقيم الكشف تلقائيًا.`);
+    message(`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`);
   }catch(e){
     people=oldPeople;
     attendance=oldAttendance;
@@ -944,9 +955,9 @@ $('addForm').onsubmit=async e=>{
   const old=people.map(x=>({...x}));
   people=renumberPeople([...people,{name}]);
   $('newName').value='';
+  syncAllViews();
   try{
     await saveRoster();
-    syncAllViews();
     message(`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`);
   }catch(x){
     people=old;
