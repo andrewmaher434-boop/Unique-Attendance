@@ -73,8 +73,10 @@ tr:last-child td{border-bottom:0}
 .auth-card{max-width:980px;margin:18px auto}
 .auth-row .field{min-width:190px}
 .msg{padding:10px 12px;border-radius:10px;background:#edf5ef;margin-top:10px}
-.permission-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #e8eee9}
+.permission-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #e8eee9;flex-wrap:wrap}
 .permission-row:last-child{border:0}
+.role-tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;background:#edf5ef;color:#285642;margin-inline-start:8px}
+.role-tag.admin-tag{background:#e3f5ea;color:#1c643a}
 .range-fields{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
 .range-fields .field{min-width:130px}
 .report-total{font-weight:700;color:#285642;padding:12px;background:#edf5ef;border-radius:10px;margin:14px 0}
@@ -321,8 +323,23 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 
   <section id="adminCard" class="card hidden">
     <details id="adminSectionDetails" class="collapsible">
-      <summary>إدارة صلاحية إضافة الأسماء</summary>
-      <p class="note">يمكن للأدمن منح صلاحية إضافة أو إزالة الخدام لحسابات البريد.</p>
+      <summary>إدارة صلاحيات الأدمن والمحررين</summary>
+      <p class="note">أدخل البريد الإلكتروني واختر الدور (<strong>محرر</strong> لإضافة/إزالة وتعديل الأسماء، أو <strong>أدمن</strong> لإدارة كاملة وصلاحيات المستخدمين)، ثم اضغط حفظ الصلاحية.</p>
+      <form id="roleAssignForm" class="controls" style="margin-bottom:14px">
+        <div class="field">
+          <label for="roleEmailInput">البريد الإلكتروني</label>
+          <input id="roleEmailInput" type="email" placeholder="example@gmail.com" required>
+        </div>
+        <div class="field">
+          <label for="roleSelect">الدور</label>
+          <select id="roleSelect">
+            <option value="editor">محرر (Editor)</option>
+            <option value="admin">أدمن كامل (Admin)</option>
+          </select>
+        </div>
+        <button type="submit">حفظ الصلاحية</button>
+      </form>
+      <div id="emailRoleList" style="margin-bottom:14px">جارٍ تحميل صلاحيات البريد...</div>
       <div id="userList">جارٍ تحميل الحسابات...</div>
     </details>
   </section>
@@ -333,13 +350,13 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
 import{getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signInAnonymously,signOut,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
-import{getFirestore,collection,doc,getDoc,getDocs,setDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
+import{getFirestore,collection,doc,getDoc,getDocs,setDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 
 const firebaseConfig={apiKey:'AIzaSyB5jJDkAywfrqDdJTANqdiE5aSgVaZTq1A',authDomain:'unique-attendance.firebaseapp.com',projectId:'unique-attendance',storageBucket:'unique-attendance.firebasestorage.app',messagingSenderId:'233925150534',appId:'1:233925150534:web:d21592c829e09fffba4747',measurementId:'G-W63JQ3XS1J'};
 const ADMIN_EMAIL='andrewmaher434@gmail.com',EXTRA_EDITORS=['remonda.rauof.aziz@gmail.com'],months=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'],initialNames=['يوستينا عماد','كريستين سعيد','ميراندا','نيفين جورج','يوستينا ظريف','ليديا مدحت','نرمين مجدي 1','نرمين ابراهيم','ميرنا جميل','كيرلس يسي','منى وجدي','ماريان برسوم','ريموندا رووف','مارينا فايز','هالة فواد','دينا جمال','شيرين وصفي','نرمين مجدي 2','كيرلس رفعت','هاني نصيف','ماري','ميريام فيكتور','فيرنا','روشان سمعان','أندرو ماهر','سماح','ماري توني','مارينا بنيامين','مريم سدراك','تريزه سمير'];
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
-let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,people=[],attendance={},unsubscribeUsers=null;
+let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,people=[],attendance={},unsubscribeUsers=null,unsubscribeEmailRoles=null;
 let lastReportRows=[],lastReportPeriod='';
 let lastStatsRows=[];
 
@@ -369,6 +386,9 @@ function syncMobileSections(){
 }
 syncMobileSections();
 window.addEventListener('resize',syncMobileSections);
+
+function normalizeEmail(v){return String(v||'').trim().toLowerCase();}
+function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(v));}
 
 function message(text,error=false){
   const targets=[$('appNotice'),$('authMessage')].filter(Boolean);
@@ -885,13 +905,60 @@ async function toggle(code){
   }
 }
 
+function roleLabel(role){
+  if(role==='admin')return 'أدمن كامل';
+  if(role==='editor')return 'محرر';
+  return 'زائر';
+}
+
+async function renderEmailRoles(){
+  if(!isAdmin)return;
+  try{
+    const snap=await getDocs(collection(db,'email_roles'));
+    const box=$('emailRoleList');
+    box.innerHTML='';
+    const docs=snap.docs.filter(d=>normalizeEmail(d.id)!==normalizeEmail(ADMIN_EMAIL));
+    if(!docs.length){
+      box.innerHTML='<p class="note">لا توجد صلاحيات مضافة بالبريد الإلكتروني حتى الآن.</p>';
+      return;
+    }
+    docs.forEach(d=>{
+      const data=d.data()||{};
+      const email=normalizeEmail(data.email||d.id);
+      const role=data.role==='admin'?'admin':'editor';
+      const row=document.createElement('div');
+      row.className='permission-row';
+      row.innerHTML=`<div><strong>${esc(email)}</strong><span class="role-tag ${role==='admin'?'admin-tag':''}">${esc(roleLabel(role))}</span></div><div class="actions"><button type="button" class="secondary" data-switch>${role==='admin'?'تحويل إلى محرر':'ترقية إلى أدمن'}</button><button type="button" class="danger" data-remove>سحب الصلاحية</button></div>`;
+      row.querySelector('[data-switch]').onclick=async()=>{
+        const nextRole=role==='admin'?'editor':'admin';
+        try{
+          await setDoc(doc(db,'email_roles',email),{email,role:nextRole,updatedAt:Date.now()});
+          await renderEmailRoles();
+          message(`تم تحديث صلاحية «${email}» إلى ${roleLabel(nextRole)}.`);
+        }catch(e){message(err(e),true);}
+      };
+      row.querySelector('[data-remove]').onclick=async()=>{
+        try{
+          await deleteDoc(doc(db,'email_roles',email));
+          await renderEmailRoles();
+          message(`تم سحب الصلاحية من «${email}».`);
+        }catch(e){message(err(e),true);}
+      };
+      box.appendChild(row);
+    });
+  }catch(e){
+    $('emailRoleList').textContent=err(e);
+  }
+}
+
 async function renderUsers(){
   if(!isAdmin)return;
+  await renderEmailRoles();
   try{
     const snap=await getDocs(collection(db,'users'));
     $('userList').innerHTML='';
     const users=snap.docs.filter(d=>d.id!==currentUser.uid);
-    if(!users.length){$('userList').textContent='لا توجد حسابات أخرى بعد.';return;}
+    if(!users.length){$('userList').textContent='لا توجد حسابات مسجلة أخرى بعد.';return;}
     users.forEach(d=>{
       const u=d.data(),editor=u.role==='editor',row=document.createElement('div');
       row.className='permission-row';
@@ -906,6 +973,21 @@ async function renderUsers(){
     });
   }catch(e){$('userList').textContent=err(e);}
 }
+
+$('roleAssignForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(!isAdmin)return;
+  const email=normalizeEmail($('roleEmailInput').value);
+  const role=$('roleSelect').value==='admin'?'admin':'editor';
+  if(!isValidEmail(email)){message('أدخل بريدًا إلكترونيًا صحيحًا.',true);return;}
+  if(email===normalizeEmail(ADMIN_EMAIL)){message('هذا الحساب هو الأدمن الأساسي بالفعل.',true);return;}
+  try{
+    await setDoc(doc(db,'email_roles',email),{email,role,updatedAt:Date.now()});
+    $('roleEmailInput').value='';
+    await renderEmailRoles();
+    message(`تم حفظ صلاحية «${roleLabel(role)}» للبريد ${email}.`);
+  }catch(x){message(err(x),true);}
+};
 
 function busy(v){$('loginBtn').disabled=v;$('signupBtn').disabled=v;$('guestBtn').disabled=v;}
 
@@ -1010,6 +1092,8 @@ onAuthStateChanged(auth,async user=>{
   currentUser=user;
   unsubscribeUsers?.();
   unsubscribeUsers=null;
+  unsubscribeEmailRoles?.();
+  unsubscribeEmailRoles=null;
   if(!user){
     isAdmin=canAdd=isGuest=false;
     $('authCard').classList.remove('hidden');
@@ -1022,14 +1106,21 @@ onAuthStateChanged(auth,async user=>{
     return;
   }
   isGuest=user.isAnonymous;
-  const email=(user.email||'').toLowerCase();
-  isAdmin=!isGuest&&email===ADMIN_EMAIL.toLowerCase();
+  const email=normalizeEmail(user.email);
+  let emailRole=null;
+  if(!isGuest&&email){
+    try{
+      const rSnap=await getDoc(doc(db,'email_roles',email));
+      if(rSnap.exists())emailRole=rSnap.data().role||null;
+    }catch(_){}
+  }
+  isAdmin=!isGuest&&(email===normalizeEmail(ADMIN_EMAIL)||emailRole==='admin');
   let hasExtra=false;
   if(!isGuest){
     try{
       const uSnap=await getDoc(doc(db,'users',user.uid));
       const role=uSnap.exists()?uSnap.data().role:null;
-      hasExtra=role==='editor'||EXTRA_EDITORS.map(x=>x.toLowerCase()).includes(email);
+      hasExtra=emailRole==='editor'||role==='editor'||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);
     }catch(_){}
   }
   canAdd=isAdmin||hasExtra;
@@ -1044,6 +1135,7 @@ onAuthStateChanged(auth,async user=>{
   if(isAdmin){
     await renderUsers();
     unsubscribeUsers=onSnapshot(collection(db,'users'),()=>renderUsers());
+    unsubscribeEmailRoles=onSnapshot(collection(db,'email_roles'),()=>renderEmailRoles());
   }
 });
 </script>
