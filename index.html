@@ -296,7 +296,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
       <div class="toolbar">
         <div>
           <h2 style="font-size:20px;margin:0">أعياد ميلاد الخدام</h2>
-          <p class="note">أضف تاريخ الميلاد لكل خادم ثم نزّل ملف التقويم السنوي لاستيراده في Google Calendar.</p>
+          <p id="birthdaySubtitle" class="note">أضف تاريخ الميلاد لكل خادم ثم نزّل ملف التقويم السنوي لاستيراده في Google Calendar.</p>
         </div>
         <button id="exportBirthdays" type="button">تنزيل تقويم أعياد الميلاد</button>
       </div>
@@ -314,11 +314,11 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         </div>
         <input id="bdaySearch" type="search" placeholder="ابحث بالاسم أو الكود">
       </div>
-      <p class="note">للاستيراد: افتح Google Calendar من المتصفح ثم الإعدادات ← استيراد وتصدير، واختر تقويمًا مخصصًا وملف birthdays.ics. فعّل إشعارات التقويم على هاتفك ليصلك التنبيه حتى عندما يكون الموقع مغلقًا. الملف لا يتزامن تلقائيًا مع الموقع.</p>
+      <p id="birthdayImportNote" class="note">للاستيراد: افتح Google Calendar من المتصفح ثم الإعدادات ← استيراد وتصدير، واختر تقويمًا مخصصًا وملف birthdays.ics. فعّل إشعارات التقويم على هاتفك ليصلك التنبيه حتى عندما يكون الموقع مغلقًا. الملف لا يتزامن تلقائيًا مع الموقع.</p>
       <div id="birthdayMessage" class="msg" role="status">يمكنك استعراض تواريخ الميلاد وتحديثها وتنزيل ملف التقويم.</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>الكود</th><th>اسم الخادم</th><th>تاريخ الميلاد</th><th>الإجراء</th></tr></thead>
+          <thead><tr id="birthdayHeadRow"><th>الكود</th><th>اسم الخادم</th><th>تاريخ الميلاد</th><th id="birthdayActionTh">الإجراء</th></tr></thead>
           <tbody id="birthdayRows"></tbody>
         </table>
         <div id="birthdayEmpty" class="empty hidden">لا توجد أسماء مطابقة.</div>
@@ -349,7 +349,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     </details>
   </section>
 
-  <p class="note">دخول الزائر بلا كلمة مرور يتيح عرض الحضور والإحصائيات وأعياد الميلاد وتسجيل الحضور وتحديث أعياد الميلاد.</p>
+  <p id="guestFooterNote" class="note">دخول الزائر بلا كلمة مرور يتيح عرض أعياد الميلاد فقط بدون تعديل.</p>
 </main>
 
 <script type="module">
@@ -391,6 +391,34 @@ function syncMobileSections(){
 }
 syncMobileSections();
 window.addEventListener('resize',syncMobileSections);
+
+function applyGuestView(){
+  const attTab=document.querySelector('#tabs button[data-page="attendancePage"]');
+  if(isGuest){
+    attTab?.classList.add('hidden');
+    $('statsTabBtn')?.classList.add('hidden');
+    $('birthdaysTabBtn')?.classList.remove('hidden');
+    $('addCard')?.classList.add('hidden');
+    $('adminCard')?.classList.add('hidden');
+    $('birthdayActionTh')?.classList.add('hidden');
+    $('exportBirthdays')?.classList.add('hidden');
+    $('birthdaySubtitle').textContent='عرض أعياد ميلاد الخدام فقط (بدون تعديل).';
+    $('birthdayImportNote').classList.add('hidden');
+    $('birthdayMessage').textContent='عرض أعياد الميلاد فقط للقراءة.';
+    document.querySelectorAll('#tabs button').forEach(b=>b.classList.remove('active'));
+    $('birthdaysTabBtn')?.classList.add('active');
+    document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='birthdaysPage'));
+  }else{
+    attTab?.classList.remove('hidden');
+    $('statsTabBtn')?.classList.remove('hidden');
+    $('birthdaysTabBtn')?.classList.remove('hidden');
+    $('birthdayActionTh')?.classList.remove('hidden');
+    $('exportBirthdays')?.classList.remove('hidden');
+    $('birthdaySubtitle').textContent='أضف تاريخ الميلاد لكل خادم ثم نزّل ملف التقويم السنوي لاستيراده في Google Calendar.';
+    $('birthdayImportNote').classList.remove('hidden');
+    $('birthdayMessage').textContent='يمكنك استعراض تواريخ الميلاد وتحديثها وتنزيل ملف التقويم.';
+  }
+}
 
 function normalizeEmail(v){return String(v||'').trim().toLowerCase();}
 function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(v));}
@@ -442,12 +470,16 @@ function remapAttendanceRecords(records,oldToNewCode){
   return out;
 }
 
-function syncAllViews(){render();renderMonthlyReport();renderBirthdays()}
+function syncAllViews(){
+  if(!isGuest){render();renderMonthlyReport();}
+  renderBirthdays();
+  applyGuestView();
+}
 
 async function loadData(){
   if(!currentUser)return;
   let r=await getDoc(doc(db,'settings','roster'));
-  if(!r.exists()&&isAdmin){
+  if(!r.exists()&&isAdmin&&!isGuest){
     const old=JSON.parse(localStorage.getItem('servants-v1')||'null');
     people=renumberPeople(Array.isArray(old)&&old.length?old:initialNames.map(name=>({name})));
     await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
@@ -472,26 +504,33 @@ async function loadData(){
     return birthday?{name:person.name,code:newCode,birthday}:{name:person.name,code:newCode};
   });
   attendance={};
-  const all=await getDocs(collection(db,'attendance'));
-  all.forEach(s=>{
-    const d=s.data();
-    attendance[`${d.name}|${d.date}`]=remapAttendanceRecords(d.records,oldToNewCode);
-  });
+  if(!isGuest){
+    try{
+      const all=await getDocs(collection(db,'attendance'));
+      all.forEach(s=>{
+        const d=s.data();
+        attendance[`${d.name}|${d.date}`]=remapAttendanceRecords(d.records,oldToNewCode);
+      });
+    }catch(_){}
+  }
   syncAllViews();
 }
 
 async function saveRoster(){
+  if(isGuest)return;
   people=renumberPeople(people);
   await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
 }
 
 async function saveSession(){
+  if(isGuest)return;
   const name=type(),date=$('date').value;
   if(!name||!date)throw Error('اكتب اسم الخدمة وحدد التاريخ.');
   await setDoc(doc(db,'attendance',sid(name,date)),{name,date,records:attendance[`${name}|${date}`]||{},updatedAt:Date.now()});
 }
 
 async function saveAllSessions(){
+  if(isGuest)return;
   const entries=Object.entries(attendance);
   for(const[k,records]of entries){
     const sep=k.lastIndexOf('|');
@@ -502,6 +541,7 @@ async function saveAllSessions(){
 }
 
 async function saveInlineName(person,newVal){
+  if(isGuest||!isAdmin)return;
   const trimmed=String(newVal||'').trim();
   if(!trimmed){message('لا يمكن ترك الاسم فارغًا.',true);return;}
   if(trimmed===person.name){editingCode=null;render();return;}
@@ -537,12 +577,17 @@ function renderBirthdays(){
   $('birthdayEmpty').classList.toggle('hidden',sorted.length>0);
   sorted.forEach(person=>{
     const birthday=birthdayValue(person.birthday),[currentMonth='',currentDay='']=birthday?birthday.split('-'):[],tr=document.createElement('tr');
-    tr.innerHTML=`<td class="code">${esc(person.code)}</td><td>${esc(person.name)}</td><td><div class="birthday-actions"><select class="birthday-date birthday-month" aria-label="شهر ميلاد ${esc(person.name)}"><option value="">الشهر</option>${months.map((month,index)=>{const value=String(index+1).padStart(2,'0');return `<option value="${value}" ${currentMonth===value?'selected':''}>${month}</option>`}).join('')}</select><select class="birthday-date birthday-day" aria-label="يوم ميلاد ${esc(person.name)}"><option value="">اليوم</option>${Array.from({length:31},(_,index)=>{const value=String(index+1).padStart(2,'0');return `<option value="${value}" ${currentDay===value?'selected':''}>${index+1}</option>`}).join('')}</select></div></td><td><button type="button" data-save-birthday>حفظ التاريخ</button></td>`;
-    const save=tr.querySelector('[data-save-birthday]');
-    if(save)save.onclick=()=>{
-      const month=tr.querySelector('.birthday-month').value,day=tr.querySelector('.birthday-day').value;
-      saveBirthday(person.code,month&&day?`${month}-${day}`:'');
-    };
+    if(isGuest){
+      const label=currentMonth&&currentDay?`${Number(currentDay)} ${months[Number(currentMonth)-1]}`:'—';
+      tr.innerHTML=`<td class="code">${esc(person.code)}</td><td>${esc(person.name)}</td><td>${esc(label)}</td>`;
+    }else{
+      tr.innerHTML=`<td class="code">${esc(person.code)}</td><td>${esc(person.name)}</td><td><div class="birthday-actions"><select class="birthday-date birthday-month" aria-label="شهر ميلاد ${esc(person.name)}"><option value="">الشهر</option>${months.map((month,index)=>{const value=String(index+1).padStart(2,'0');return `<option value="${value}" ${currentMonth===value?'selected':''}>${month}</option>`}).join('')}</select><select class="birthday-date birthday-day" aria-label="يوم ميلاد ${esc(person.name)}"><option value="">اليوم</option>${Array.from({length:31},(_,index)=>{const value=String(index+1).padStart(2,'0');return `<option value="${value}" ${currentDay===value?'selected':''}>${index+1}</option>`}).join('')}</select></div></td><td><button type="button" data-save-birthday>حفظ التاريخ</button></td>`;
+      const save=tr.querySelector('[data-save-birthday]');
+      if(save)save.onclick=()=>{
+        const month=tr.querySelector('.birthday-month').value,day=tr.querySelector('.birthday-day').value;
+        saveBirthday(person.code,month&&day?`${month}-${day}`:'');
+      };
+    }
     $('birthdayRows').appendChild(tr);
   });
 }
@@ -562,6 +607,7 @@ function birthdayValue(value){
 function validBirthday(value){return Boolean(birthdayValue(value))}
 
 async function saveBirthday(code,value){
+  if(isGuest)return;
   const person=people.find(p=>p.code===code);
   if(!person)return;
   if(value&&!validBirthday(value)){$('birthdayMessage').textContent='تاريخ الميلاد غير صحيح.';return;}
@@ -618,9 +664,10 @@ function isTamamConfirmation(value){
   return normalizeTamamText(value)==='تمام';
 }
 
-function startEdit(code){editingCode=String(code);render();}
+function startEdit(code){if(isGuest||!isAdmin)return;editingCode=String(code);render();}
 
 function render(){
+  if(isGuest)return;
   try{
     if(!Array.isArray(people)||!people.length){
       people=renumberPeople(initialNames.map(name=>({name})));
@@ -724,7 +771,7 @@ function render(){
 }
 
 async function removePerson(person){
-  if(!canAdd)return;
+  if(isGuest||!canAdd)return;
   const typed=prompt(`تأكيد إزالة «${person.name}» من الكشف:\nاكتب كلمة (تمام) للمتابعة، وسيتم إعادة ترقيم باقي الخدام تلقائيًا.`);
   if(typed===null)return;
   if(!isTamamConfirmation(typed)){
@@ -781,6 +828,7 @@ function percentBadgeClass(percent){
 }
 
 function renderStats(){
+  if(isGuest)return;
   const counts=Object.fromEntries(people.map(p=>[p.code,{tuesday:0,friday:0,other:0}]));
   let ts=0,fs=0,os=0,total=0;
   for(const[k,rs]of Object.entries(attendance)){
@@ -834,6 +882,7 @@ function renderStats(){
 }
 
 function renderMonthlyReport(){
+  if(isGuest)return;
   const year=Number($('reportYear').value),from=Number($('fromMonth').value),to=Number($('toMonth').value);
   if(!year||from<1||to>12||from>to){
     $('reportTotal').textContent='راجع السنة ونطاق الشهور؛ يجب أن يكون شهر البداية قبل شهر النهاية أو مساويًا له.';
@@ -894,6 +943,7 @@ function renderMonthlyReport(){
 }
 
 async function toggle(code){
+  if(isGuest)return;
   const k=key();
   if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ أولًا.',true);return;}
   attendance[k]??={};
@@ -1029,6 +1079,7 @@ $('topLogoutBtn').onclick=async()=>{
 
 $('meeting').onchange=()=>$('customMeetingField').classList.toggle('hidden',$('meeting').value!=='other');
 $('loadBtn').onclick=async()=>{
+  if(isGuest)return;
   if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ.',true);return;}
   try{await loadData();message(`تم عرض كشف «${type()}» بتاريخ ${$('date').value}.`);}
   catch(e){message(err(e),true);}
@@ -1036,7 +1087,7 @@ $('loadBtn').onclick=async()=>{
 
 $('addForm').onsubmit=async e=>{
   e.preventDefault();
-  if(!canAdd)return;
+  if(isGuest||!canAdd)return;
   const name=$('newName').value.trim();
   if(!name)return;
   const old=people.map(x=>({...x}));
@@ -1084,9 +1135,10 @@ $('exportStatsBtn').onclick=()=>{
 
 document.querySelectorAll('#tabs button').forEach(btn=>{
   btn.onclick=()=>{
+    const target=btn.dataset.page;
+    if(isGuest&&target!=='birthdaysPage')return;
     document.querySelectorAll('#tabs button').forEach(b=>b.classList.remove('active'));
     btn.classList.add('active');
-    const target=btn.dataset.page;
     document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===target));
     if(target==='statsPage'){renderStats();renderMonthlyReport();}
     if(target==='birthdaysPage')renderBirthdays();
@@ -1111,23 +1163,32 @@ onAuthStateChanged(auth,async user=>{
     return;
   }
   isGuest=user.isAnonymous;
+  if(isGuest){
+    isAdmin=false;
+    canAdd=false;
+    $('authCard').classList.add('hidden');
+    $('topLogoutBtn').classList.remove('hidden');
+    $('app').classList.remove('hidden');
+    $('tabs').classList.remove('hidden');
+    applyGuestView();
+    await loadData();
+    return;
+  }
   const email=normalizeEmail(user.email);
   let emailRole=null;
-  if(!isGuest&&email){
+  if(email){
     try{
       const rSnap=await getDoc(doc(db,'email_roles',email));
       if(rSnap.exists())emailRole=rSnap.data().role||null;
     }catch(_){}
   }
-  isAdmin=!isGuest&&(email===normalizeEmail(ADMIN_EMAIL)||emailRole==='admin');
+  isAdmin=email===normalizeEmail(ADMIN_EMAIL)||emailRole==='admin';
   let hasExtra=false;
-  if(!isGuest){
-    try{
-      const uSnap=await getDoc(doc(db,'users',user.uid));
-      const role=uSnap.exists()?uSnap.data().role:null;
-      hasExtra=emailRole==='editor'||role==='editor'||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);
-    }catch(_){}
-  }
+  try{
+    const uSnap=await getDoc(doc(db,'users',user.uid));
+    const role=uSnap.exists()?uSnap.data().role:null;
+    hasExtra=emailRole==='editor'||role==='editor'||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);
+  }catch(_){}
   canAdd=isAdmin||hasExtra;
   $('authCard').classList.add('hidden');
   $('topLogoutBtn').classList.remove('hidden');
@@ -1135,6 +1196,7 @@ onAuthStateChanged(auth,async user=>{
   $('tabs').classList.remove('hidden');
   $('addCard').classList.toggle('hidden',!canAdd);
   $('adminCard').classList.toggle('hidden',!isAdmin);
+  applyGuestView();
   syncMobileSections();
   await loadData();
   if(isAdmin){
