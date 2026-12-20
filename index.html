@@ -130,7 +130,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="top-bar">
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
-        <h1>حضور الخدام <span class="ver-badge">v2.8</span></h1>
+        <h1>حضور الخدام <span class="ver-badge">v2.9</span></h1>
       </div>
       <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
     </div>
@@ -865,11 +865,30 @@ function renderAccessRequests(snap){
     row.querySelector('[data-accept]').onclick=async()=>{
       if(!isAdmin||!isValidEmail(email))return;
       const chosenRole=row.querySelector('.req-role-select')?.value==='admin'?'admin':'editor';
+      let resetSent=false;
+      let resetError=null;
       try{
         await setDoc(doc(db,'email_roles',email),{email,name:name||null,role:chosenRole,updatedAt:Date.now()});
-        await updateDoc(doc(db,'access_requests',reqDoc.id),{status:'approved',role:chosenRole,reviewedBy:normalizeEmail(currentUser?.email||''),reviewedAt:Date.now()});
+        try{
+          await sendPasswordResetEmail(auth,email);
+          resetSent=true;
+        }catch(resetErr){
+          resetError=resetErr?.code||resetErr?.message||'reset-failed';
+        }
+        await updateDoc(doc(db,'access_requests',reqDoc.id),{
+          status:'approved',
+          role:chosenRole,
+          resetEmailSent:resetSent,
+          resetEmailError:resetError,
+          reviewedBy:normalizeEmail(currentUser?.email||''),
+          reviewedAt:Date.now()
+        });
         await renderEmailRoles();
-        message(`تم قبول «${label}» ومنحه صلاحية ${roleLabel(chosenRole)}.`);
+        if(resetSent){
+          message(`تم قبول «${label}» ومنحه صلاحية ${roleLabel(chosenRole)}، وإرسال رابط تعيين كلمة المرور لبريده.`);
+        }else{
+          message(`تم قبول «${label}» ومنحه صلاحية ${roleLabel(chosenRole)}، لكن لم يُرسل رابط الباسورد تلقائيًا (تأكد من وجود الحساب في Auth أو اضغط «تغيير الباسورد»).`,true);
+        }
       }catch(e){message(err(e),true);}
     };
     row.querySelector('[data-deny]').onclick=async()=>{
