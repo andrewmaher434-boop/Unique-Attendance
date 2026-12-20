@@ -7,7 +7,6 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./1.png">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>حضور الخدام</title>
 <style>
@@ -104,7 +103,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
   tbody{display:table-row-group}
   tr{display:table-row}
   th,td{display:table-cell;padding:10px 8px;font-size:13px;white-space:nowrap}
-  .actions{flex-wrap:nowrap}
+  .actions{flex-wrap:wrap}
   .actions button{white-space:nowrap}
   .remove-btn{margin-inline-start:8px}
 }
@@ -130,7 +129,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="top-bar">
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
-        <h1>حضور الخدام <span class="ver-badge">v2.9.1</span></h1>
+        <h1>حضور الخدام <span class="ver-badge">v2.9.2</span></h1>
       </div>
       <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
     </div>
@@ -370,6 +369,7 @@ const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$
 let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,people=[],attendance={},unsubscribeUsers=null,unsubscribeEmailRoles=null,unsubscribeAccessRequests=null;
 let lastReportRows=[],lastReportPeriod='';
 let lastStatsRows=[];
+let adminDetailsTouched=false;
 
 $('date').value=new Date().toLocaleDateString('en-CA');
 const now=new Date();
@@ -390,13 +390,19 @@ months.forEach((m,i)=>{
 $('fromMonth').value='1';
 $('toMonth').value=String(now.getMonth()+1);
 
-function syncMobileSections(){
+$('adminSectionDetails')?.addEventListener('toggle',()=>{adminDetailsTouched=true;});
+$('addSectionDetails')?.addEventListener('toggle',()=>{$('addSectionDetails').dataset.touched='1';});
+
+function syncMobileSections(force=false){
   const isMobile=window.matchMedia('(max-width:760px)').matches;
-  if($('addSectionDetails'))$('addSectionDetails').open=!isMobile;
-  if($('adminSectionDetails'))$('adminSectionDetails').open=false;
+  if($('addSectionDetails')&&(force||!$('addSectionDetails').dataset.touched)){
+    $('addSectionDetails').open=!isMobile;
+  }
+  if($('adminSectionDetails')&&(force||!adminDetailsTouched)){
+    $('adminSectionDetails').open=false;
+  }
 }
-syncMobileSections();
-window.addEventListener('resize',syncMobileSections);
+syncMobileSections(true);
 
 function applyGuestView(){
   const attTab=document.querySelector('#tabs button[data-page="attendancePage"]');
@@ -441,7 +447,14 @@ function message(text,error=false){
   }
 }
 function err(e){
-  const m={'auth/admin-restricted-operation':'فعّل Anonymous من Firebase Authentication > Sign-in method.','auth/operation-not-allowed':'فعّل طريقة الدخول المطلوبة من Firebase Console.','permission-denied':'لا توجد صلاحية؛ تحقق من نشر قواعد Firestore.','auth/invalid-credential':'بيانات الدخول غير صحيحة.','auth/user-not-found':'هذا البريد غير مسجل في Firebase Authentication بعد.'};
+  const m={
+    'auth/admin-restricted-operation':'فعّل Anonymous من Firebase Authentication > Sign-in method.',
+    'auth/operation-not-allowed':'فعّل طريقة الدخول المطلوبة من Firebase Console.',
+    'permission-denied':'لا توجد صلاحية؛ تحقق من نشر قواعد Firestore.',
+    'auth/invalid-credential':'بيانات الدخول غير صحيحة.',
+    'auth/user-not-found':'هذا البريد غير مسجل في Firebase Authentication بعد.',
+    'auth/too-many-requests':'تم إرسال طلبات كثيرة جدًا؛ انتظر قليلًا ثم أعد المحاولة.'
+  };
   return m[e.code]||e.message||'حدث خطأ.';
 }
 function esc(v){
@@ -1086,7 +1099,7 @@ onAuthStateChanged(auth,async user=>{
   canAdd=isAdmin||hasExtra;
   $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
   $('addCard').classList.toggle('hidden',!canAdd);$('adminCard').classList.toggle('hidden',!isAdmin);
-  applyGuestView();syncMobileSections();await loadData();
+  applyGuestView();syncMobileSections(false);await loadData();
   if(isAdmin){
     await renderUsers();
     unsubscribeUsers=onSnapshot(collection(db,'users'),()=>renderUsers());
