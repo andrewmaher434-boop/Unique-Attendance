@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#173b32">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./1.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>حضور الخدام</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;color:#19352e;background:#f4f7f5;font-synthesis:none;text-rendering:optimizeLegibility}
@@ -1138,6 +1143,12 @@ onAuthStateChanged(auth,async user=>{
     unsubscribeEmailRoles=onSnapshot(collection(db,'email_roles'),()=>renderEmailRoles());
   }
 });
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  });
+}
 </script>
 </body>
 </html>
