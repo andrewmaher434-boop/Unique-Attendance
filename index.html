@@ -130,7 +130,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="top-bar">
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
-        <h1>حضور الخدام <span class="ver-badge">v2.7</span></h1>
+        <h1>حضور الخدام <span class="ver-badge">v2.8</span></h1>
       </div>
       <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
     </div>
@@ -331,7 +331,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
   <section id="adminCard" class="card hidden">
     <details id="adminSectionDetails" class="collapsible">
       <summary>إدارة صلاحيات الأدمن والمحررين</summary>
-      <p class="note">أدخل البريد الإلكتروني واختر الدور (<strong>محرر</strong> لإضافة/إزالة وتعديل الأسماء، أو <strong>أدمن</strong> لإدارة كاملة وصلاحيات المستخدمين)، ثم اضغط حفظ الصلاحية.</p>
+      <p class="note">أدخل البريد الإلكتروني واختر الدور (<strong>محرر</strong> لإضافة/إزالة وتعديل الأسماء، أو <strong>أدمن</strong> لإدارة كاملة وصلاحيات المستخدمين)، ثم اضغط حفظ الصلاحية. زر <strong>تغيير الباسورد</strong> يرسل رابط إعادة تعيين كلمة المرور لبريد المستخدم.</p>
       <form id="roleAssignForm" class="controls" style="margin-bottom:14px">
         <div class="field">
           <label for="roleEmailInput">البريد الإلكتروني</label>
@@ -360,7 +360,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
-import{getAuth,signInWithEmailAndPassword,signInAnonymously,signOut,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
+import{getAuth,signInWithEmailAndPassword,signInAnonymously,signOut,onAuthStateChanged,sendPasswordResetEmail}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
 import{getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 
 const firebaseConfig={apiKey:'AIzaSyB5jJDkAywfrqDdJTANqdiE5aSgVaZTq1A',authDomain:'unique-attendance.firebaseapp.com',projectId:'unique-attendance',storageBucket:'unique-attendance.firebasestorage.app',messagingSenderId:'233925150534',appId:'1:233925150534:web:d21592c829e09fffba4747',measurementId:'G-W63JQ3XS1J'};
@@ -441,7 +441,7 @@ function message(text,error=false){
   }
 }
 function err(e){
-  const m={'auth/admin-restricted-operation':'فعّل Anonymous من Firebase Authentication > Sign-in method.','auth/operation-not-allowed':'فعّل طريقة الدخول المطلوبة من Firebase Console.','permission-denied':'لا توجد صلاحية؛ تحقق من نشر قواعد Firestore.','auth/invalid-credential':'بيانات الدخول غير صحيحة.'};
+  const m={'auth/admin-restricted-operation':'فعّل Anonymous من Firebase Authentication > Sign-in method.','auth/operation-not-allowed':'فعّل طريقة الدخول المطلوبة من Firebase Console.','permission-denied':'لا توجد صلاحية؛ تحقق من نشر قواعد Firestore.','auth/invalid-credential':'بيانات الدخول غير صحيحة.','auth/user-not-found':'هذا البريد غير مسجل في Firebase Authentication بعد.'};
   return m[e.code]||e.message||'حدث خطأ.';
 }
 function esc(v){
@@ -454,6 +454,15 @@ function downloadCsv(filename,rows){
   const csv='\ufeff'+rows.map(r=>r.map(v=>`"${String(v??'').replaceAll('"','""')}"`).join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
   a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+async function sendResetLink(email){
+  const cleanEmail=normalizeEmail(email);
+  if(!isValidEmail(cleanEmail)){message('البريد الإلكتروني غير صالح لإرسال رابط الباسورد.',true);return;}
+  try{
+    await sendPasswordResetEmail(auth,cleanEmail);
+    message(`تم إرسال رابط تعيين/تغيير كلمة المرور إلى «${cleanEmail}».`);
+  }catch(e){message(err(e),true);}
 }
 
 function birthdayValue(value){
@@ -885,12 +894,13 @@ async function renderEmailRoles(){
       const data=d.data()||{},email=normalizeEmail(data.email||d.id),name=String(data.name||'').trim(),role=data.role==='admin'?'admin':'editor';
       const label=name?`${name} (${email})`:email;
       const row=document.createElement('div');row.className='permission-row';
-      row.innerHTML=`<div><strong>${esc(label)}</strong><span class="role-tag ${role==='admin'?'admin-tag':''}">${esc(roleLabel(role))}</span></div><div class="actions"><button type="button" class="secondary" data-switch>${role==='admin'?'تحويل إلى محرر':'ترقية إلى أدمن'}</button><button type="button" class="danger" data-remove>سحب الصلاحية</button></div>`;
-      row.querySelector('[data-switch]').onclick=async()=>{
-        const nextRole=role==='admin'?'editor':'admin';
-        try{await setDoc(doc(db,'email_roles',email),{email,name:name||null,role:nextRole,updatedAt:Date.now()});await renderEmailRoles();message(`تم تحديث صلاحية «${label}» إلى ${roleLabel(nextRole)}.`);}
+      row.innerHTML=`<div><strong>${esc(label)}</strong><span class="role-tag ${role==='admin'?'admin-tag':''}">${esc(roleLabel(role))}</span></div><div class="actions"><select class="req-role-select" data-role-select aria-label="تعديل صلاحية ${esc(email)}"><option value="editor" ${role==='editor'?'selected':''}>محرر (Editor)</option><option value="admin" ${role==='admin'?'selected':''}>أدمن كامل (Admin)</option></select><button type="button" class="secondary" data-save-role>تعديل الصلاحية</button><button type="button" class="secondary" data-reset-pass>تغيير الباسورد</button><button type="button" class="danger" data-remove>سحب الصلاحية</button></div>`;
+      row.querySelector('[data-save-role]').onclick=async()=>{
+        const nextRole=row.querySelector('[data-role-select]')?.value==='admin'?'admin':'editor';
+        try{await setDoc(doc(db,'email_roles',email),{email,name:name||null,role:nextRole,updatedAt:Date.now()});await renderEmailRoles();message(`تم تعديل صلاحية «${label}» إلى ${roleLabel(nextRole)}.`);}
         catch(e){message(err(e),true);}
       };
+      row.querySelector('[data-reset-pass]').onclick=()=>sendResetLink(email);
       row.querySelector('[data-remove]').onclick=async()=>{
         try{await deleteDoc(doc(db,'email_roles',email));await renderEmailRoles();message(`تم سحب الصلاحية من «${label}».`);}
         catch(e){message(err(e),true);}
@@ -914,7 +924,7 @@ async function renderUsers(){
       const u=d.data()||{},editor=u.role==='editor',email=normalizeEmail(u.email),name=String(u.name||'').trim();
       const label=name?`${name} (${email})`:email;
       const row=document.createElement('div');row.className='permission-row';
-      row.innerHTML=`<span>${esc(label)}</span><div class="actions"><button type="button" class="${editor?'danger':'secondary'}" data-role>${editor?'سحب صلاحية التحرير':'منح صلاحية التحرير'}</button><button type="button" class="danger" data-delete>إزالة</button></div>`;
+      row.innerHTML=`<span>${esc(label)}</span><div class="actions"><button type="button" class="${editor?'danger':'secondary'}" data-role>${editor?'سحب صلاحية التحرير':'منح صلاحية التحرير'}</button><button type="button" class="secondary" data-reset-pass>تغيير الباسورد</button><button type="button" class="danger" data-delete>إزالة</button></div>`;
       row.querySelector('[data-role]').onclick=async()=>{
         try{
           await setDoc(doc(db,'users',d.id),{name:name||null,email,role:editor?'viewer':'editor'});
@@ -924,6 +934,7 @@ async function renderUsers(){
           message(editor?`تم سحب صلاحية التحرير من «${label}».`:`تم منح صلاحية التحرير لـ «${label}».`);
         }catch(e){message(err(e),true);}
       };
+      row.querySelector('[data-reset-pass]').onclick=()=>sendResetLink(email);
       row.querySelector('[data-delete]').onclick=async()=>{
         if(!confirm(`إزالة «${label}» من قائمة الحسابات؟`))return;
         try{await deleteDoc(doc(db,'users',d.id));await renderUsers();message(`تمت إزالة «${label}» من قائمة الحسابات.`);}
