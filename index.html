@@ -89,6 +89,7 @@ tr:last-child td{border-bottom:0}
 .birthday-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .bday-filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .bday-filters select{padding:8px 11px;font-size:13px;min-width:145px}
+.req-role-select{padding:7px 10px;font-size:13px;min-width:130px}
 details.collapsible{border:1px solid #dce7df;border-radius:12px;padding:10px 14px;background:#f9fbf9}
 details.collapsible>summary{list-style:none;cursor:pointer;font-weight:700;color:#19352e;background:transparent;border:0;padding:4px 2px;display:flex;align-items:center;justify-content:space-between}
 details.collapsible>summary::-webkit-details-marker{display:none}
@@ -147,10 +148,10 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="field"><label for="email">بريد الأدمن الإلكتروني</label><input id="email" type="email" autocomplete="username"></div>
     <div class="field"><label for="password">كلمة مرور الأدمن</label><input id="password" type="password" autocomplete="current-password"></div>
     <button id="loginBtn" type="submit">دخول الأدمن</button>
-    <button id="signupBtn" class="secondary" type="button">إنشاء حساب ببريد وكلمة مرور</button>
+    <button id="requestAccessBtn" class="secondary" type="button">إرسال طلب انضمام</button>
   </form>
   <button id="guestBtn" type="button" style="margin-top:12px">دخول عادي بدون كلمة مرور</button>
-  <div id="authMessage" class="msg" role="status">للدخول السريع، اضغط «دخول عادي بدون كلمة مرور».</div>
+  <div id="authMessage" class="msg" role="status">للدخول السريع، اضغط «دخول عادي بدون كلمة مرور»، أو اكتب بريدك واضغط «إرسال طلب انضمام».</div>
 </section>
 
 <main id="app" class="wrap hidden">
@@ -344,6 +345,10 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         </div>
         <button type="submit">حفظ الصلاحية</button>
       </form>
+      <div id="accessRequestsBox" style="margin-bottom:14px">
+        <h3 style="font-size:16px;margin:0 0 8px">طلبات الانضمام المعلقة</h3>
+        <div id="accessRequestList">جارٍ تحميل طلبات الانضمام...</div>
+      </div>
       <div id="emailRoleList" style="margin-bottom:14px">جارٍ تحميل صلاحيات البريد...</div>
       <div id="userList">جارٍ تحميل الحسابات...</div>
     </details>
@@ -354,14 +359,14 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
-import{getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signInAnonymously,signOut,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
-import{getFirestore,collection,doc,getDoc,getDocs,setDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
+import{getAuth,signInWithEmailAndPassword,signInAnonymously,signOut,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
+import{getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 
 const firebaseConfig={apiKey:'AIzaSyB5jJDkAywfrqDdJTANqdiE5aSgVaZTq1A',authDomain:'unique-attendance.firebaseapp.com',projectId:'unique-attendance',storageBucket:'unique-attendance.firebasestorage.app',messagingSenderId:'233925150534',appId:'1:233925150534:web:d21592c829e09fffba4747',measurementId:'G-W63JQ3XS1J'};
 const ADMIN_EMAIL='andrewmaher434@gmail.com',EXTRA_EDITORS=['remonda.rauof.aziz@gmail.com'],months=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'],initialNames=['يوستينا عماد','كريستين سعيد','ميراندا','نيفين جورج','يوستينا ظريف','ليديا مدحت','نرمين مجدي 1','نرمين ابراهيم','ميرنا جميل','كيرلس يسي','منى وجدي','ماريان برسوم','ريموندا رووف','مارينا فايز','هالة فواد','دينا جمال','شيرين وصفي','نرمين مجدي 2','كيرلس رفعت','هاني نصيف','ماري','ميريام فيكتور','فيرنا','روشان سمعان','أندرو ماهر','سماح','ماري توني','مارينا بنيامين','مريم سدراك','تريزه سمير'];
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
-let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,people=[],attendance={},unsubscribeUsers=null,unsubscribeEmailRoles=null;
+let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,people=[],attendance={},unsubscribeUsers=null,unsubscribeEmailRoles=null,unsubscribeAccessRequests=null;
 let lastReportRows=[],lastReportPeriod='';
 let lastStatsRows=[];
 
@@ -453,6 +458,20 @@ function downloadCsv(filename,rows){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+function birthdayValue(value){
+  if(typeof value!=='string')return'';
+  let normalized=value;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(value)){
+    const[year,month,day]=value.split('-').map(Number),date=new Date(Date.UTC(year,month-1,day));
+    if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return'';
+    normalized=value.slice(5);
+  }
+  if(!/^\d{2}-\d{2}$/.test(normalized))return'';
+  const[month,day]=normalized.split('-').map(Number),date=new Date(Date.UTC(2000,month-1,day));
+  return date.getUTCMonth()===month-1&&date.getUTCDate()===day?normalized:'';
+}
+function validBirthday(value){return Boolean(birthdayValue(value))}
+
 function renumberPeople(list){
   return list.map((person,index)=>{
     const code=String(index+1);
@@ -478,8 +497,31 @@ function syncAllViews(){
 
 async function loadData(){
   if(!currentUser)return;
+  if(isGuest){
+    try{
+      const snap=await getDocs(collection(db,'public_birthdays'));
+      const list=[];
+      snap.forEach(d=>{
+        const data=d.data()||{};
+        const code=String(data.code||d.id);
+        const name=String(data.name||'');
+        const birthday=birthdayValue(data.birthday);
+        if(name)list.push(birthday?{name,code,birthday}:{name,code});
+      });
+      list.sort((a,b)=>(Number(a.code)||0)-(Number(b.code)||0));
+      if(list.length){
+        people=list;
+        syncAllViews();
+        return;
+      }
+    }catch(_){}
+    people=renumberPeople(initialNames.map(name=>({name})));
+    syncAllViews();
+    return;
+  }
+
   let r=await getDoc(doc(db,'settings','roster'));
-  if(!r.exists()&&isAdmin&&!isGuest){
+  if(!r.exists()&&isAdmin){
     const old=JSON.parse(localStorage.getItem('servants-v1')||'null');
     people=renumberPeople(Array.isArray(old)&&old.length?old:initialNames.map(name=>({name})));
     await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
@@ -504,22 +546,29 @@ async function loadData(){
     return birthday?{name:person.name,code:newCode,birthday}:{name:person.name,code:newCode};
   });
   attendance={};
-  if(!isGuest){
-    try{
-      const all=await getDocs(collection(db,'attendance'));
-      all.forEach(s=>{
-        const d=s.data();
-        attendance[`${d.name}|${d.date}`]=remapAttendanceRecords(d.records,oldToNewCode);
-      });
-    }catch(_){}
-  }
+  try{
+    const all=await getDocs(collection(db,'attendance'));
+    all.forEach(s=>{
+      const d=s.data();
+      attendance[`${d.name}|${d.date}`]=remapAttendanceRecords(d.records,oldToNewCode);
+    });
+  }catch(_){}
   syncAllViews();
+}
+
+async function syncPublicBirthdays(){
+  if(isGuest||!canAdd)return;
+  for(const p of people){
+    const payload={code:p.code,name:p.name,birthday:birthdayValue(p.birthday)||null,updatedAt:Date.now()};
+    await setDoc(doc(db,'public_birthdays',p.code),payload);
+  }
 }
 
 async function saveRoster(){
   if(isGuest)return;
   people=renumberPeople(people);
   await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
+  try{await syncPublicBirthdays();}catch(_){}
 }
 
 async function saveSession(){
@@ -592,20 +641,6 @@ function renderBirthdays(){
   });
 }
 
-function birthdayValue(value){
-  if(typeof value!=='string')return'';
-  let normalized=value;
-  if(/^\d{4}-\d{2}-\d{2}$/.test(value)){
-    const[year,month,day]=value.split('-').map(Number),date=new Date(Date.UTC(year,month-1,day));
-    if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return'';
-    normalized=value.slice(5);
-  }
-  if(!/^\d{2}-\d{2}$/.test(normalized))return'';
-  const[month,day]=normalized.split('-').map(Number),date=new Date(Date.UTC(2000,month-1,day));
-  return date.getUTCMonth()===month-1&&date.getUTCDate()===day?normalized:'';
-}
-function validBirthday(value){return Boolean(birthdayValue(value))}
-
 async function saveBirthday(code,value){
   if(isGuest)return;
   const person=people.find(p=>p.code===code);
@@ -659,11 +694,7 @@ function normalizeTamamText(value){
     .trim()
     .toLowerCase();
 }
-
-function isTamamConfirmation(value){
-  return normalizeTamamText(value)==='تمام';
-}
-
+function isTamamConfirmation(value){return normalizeTamamText(value)==='تمام';}
 function startEdit(code){if(isGuest||!isAdmin)return;editingCode=String(code);render();}
 
 function render(){
@@ -679,81 +710,35 @@ function render(){
 
     filtered.forEach(p=>{
       const pCode=String(p.code),r=records[pCode],tr=document.createElement('tr'),isEditing=isAdmin&&String(editingCode)===pCode;
-
-      const tdCode=document.createElement('td');
-      tdCode.className='code';
-      tdCode.textContent=pCode;
-
-      const tdName=document.createElement('td');
-      const nameBox=document.createElement('div');
-      nameBox.className='actions';
+      const tdCode=document.createElement('td');tdCode.className='code';tdCode.textContent=pCode;
+      const tdName=document.createElement('td');const nameBox=document.createElement('div');nameBox.className='actions';
       let editField=null;
       if(isEditing){
-        editField=document.createElement('input');
-        editField.type='text';
-        editField.className='edit-input';
-        editField.value=p.name;
-        editField.maxLength=80;
-        editField.onkeydown=e=>{
-          if(e.key==='Enter'){e.preventDefault();saveInlineName(p,editField.value);}
-          else if(e.key==='Escape'){e.preventDefault();editingCode=null;render();}
-        };
-        nameBox.appendChild(editField);
-        focusInput=editField;
+        editField=document.createElement('input');editField.type='text';editField.className='edit-input';editField.value=p.name;editField.maxLength=80;
+        editField.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveInlineName(p,editField.value);}else if(e.key==='Escape'){e.preventDefault();editingCode=null;render();}};
+        nameBox.appendChild(editField);focusInput=editField;
       }else{
-        const span=document.createElement('span');
-        span.textContent=p.name;
-        nameBox.appendChild(span);
+        const span=document.createElement('span');span.textContent=p.name;nameBox.appendChild(span);
         if(isAdmin){
-          const editBtn=document.createElement('button');
-          editBtn.type='button';
-          editBtn.className='secondary pencil-btn';
-          editBtn.title='تعديل الاسم';
-          editBtn.setAttribute('aria-label','تعديل الاسم');
-          editBtn.textContent='✏️';
+          const editBtn=document.createElement('button');editBtn.type='button';editBtn.className='secondary pencil-btn';editBtn.title='تعديل الاسم';editBtn.textContent='✏️';
           editBtn.onclick=e=>{e.preventDefault();e.stopPropagation();startEdit(pCode);};
           nameBox.appendChild(editBtn);
         }
       }
       tdName.appendChild(nameBox);
 
-      const tdStatus=document.createElement('td');
-      const badge=document.createElement('span');
-      badge.className=`status ${r?'present':'absent'}`;
-      badge.textContent=r?'حاضر':'لم يسجل';
-      tdStatus.appendChild(badge);
+      const tdStatus=document.createElement('td');const badge=document.createElement('span');badge.className=`status ${r?'present':'absent'}`;badge.textContent=r?'حاضر':'لم يسجل';tdStatus.appendChild(badge);
+      const tdTime=document.createElement('td');tdTime.textContent=r?r.time:'—';
 
-      const tdTime=document.createElement('td');
-      tdTime.textContent=r?r.time:'—';
-
-      const tdActions=document.createElement('td');
-      const actBox=document.createElement('div');
-      actBox.className='actions';
+      const tdActions=document.createElement('td');const actBox=document.createElement('div');actBox.className='actions';
       if(isEditing){
-        const saveBtn=document.createElement('button');
-        saveBtn.type='button';
-        saveBtn.textContent='حفظ الاسم';
-        saveBtn.onclick=e=>{e.preventDefault();saveInlineName(p,editField?editField.value:p.name);};
-        const cancelBtn=document.createElement('button');
-        cancelBtn.type='button';
-        cancelBtn.className='secondary';
-        cancelBtn.textContent='إلغاء';
-        cancelBtn.onclick=e=>{e.preventDefault();editingCode=null;render();};
+        const saveBtn=document.createElement('button');saveBtn.type='button';saveBtn.textContent='حفظ الاسم';saveBtn.onclick=e=>{e.preventDefault();saveInlineName(p,editField?editField.value:p.name);};
+        const cancelBtn=document.createElement('button');cancelBtn.type='button';cancelBtn.className='secondary';cancelBtn.textContent='إلغاء';cancelBtn.onclick=e=>{e.preventDefault();editingCode=null;render();};
         actBox.append(saveBtn,cancelBtn);
       }else{
-        const attBtn=document.createElement('button');
-        attBtn.type='button';
-        attBtn.className=r?'danger':'';
-        attBtn.textContent=r?'إلغاء الحضور':'تسجيل حضور';
-        attBtn.onclick=()=>toggle(pCode);
-        actBox.appendChild(attBtn);
+        const attBtn=document.createElement('button');attBtn.type='button';attBtn.className=r?'danger':'';attBtn.textContent=r?'إلغاء الحضور':'تسجيل حضور';attBtn.onclick=()=>toggle(pCode);actBox.appendChild(attBtn);
         if(canAdd){
-          const remBtn=document.createElement('button');
-          remBtn.type='button';
-          remBtn.className='danger remove-btn';
-          remBtn.textContent='إزالة من الكشف';
-          remBtn.onclick=()=>removePerson(p);
-          actBox.appendChild(remBtn);
+          const remBtn=document.createElement('button');remBtn.type='button';remBtn.className='danger remove-btn';remBtn.textContent='إزالة من الكشف';remBtn.onclick=()=>removePerson(p);actBox.appendChild(remBtn);
         }
       }
       tdActions.appendChild(actBox);
@@ -762,9 +747,7 @@ function render(){
     });
 
     const presentCount=Object.keys(records).length;
-    $('total').textContent=people.length;
-    $('presentCount').textContent=presentCount;
-    $('remaining').textContent=Math.max(0,people.length-presentCount);
+    $('total').textContent=people.length;$('presentCount').textContent=presentCount;$('remaining').textContent=Math.max(0,people.length-presentCount);
     if(focusInput){setTimeout(()=>{focusInput.focus();focusInput.select();},0);}
     renderStats();
   }catch(e){message(err(e),true);}
@@ -774,41 +757,17 @@ async function removePerson(person){
   if(isGuest||!canAdd)return;
   const typed=prompt(`تأكيد إزالة «${person.name}» من الكشف:\nاكتب كلمة (تمام) للمتابعة، وسيتم إعادة ترقيم باقي الخدام تلقائيًا.`);
   if(typed===null)return;
-  if(!isTamamConfirmation(typed)){
-    message('تم إلغاء الإزالة؛ يجب كتابة كلمة «تمام» للتأكيد.',true);
-    return;
-  }
-
-  const oldPeople=people.map(x=>({...x}));
-  const oldAttendance=JSON.parse(JSON.stringify(attendance));
-  const removedIndex=people.findIndex(p=>p.code===person.code);
-  if(removedIndex<0)return;
-
-  const remaining=people.filter((_,idx)=>idx!==removedIndex);
-  const oldToNewCode={};
-  remaining.forEach((p,idx)=>{
-    oldToNewCode[String(p.code)]=String(idx+1);
-  });
-
+  if(!isTamamConfirmation(typed)){message('تم إلغاء الإزالة؛ يجب كتابة كلمة «تمام» للتأكيد.',true);return;}
+  const oldPeople=people.map(x=>({...x})),oldAttendance=JSON.parse(JSON.stringify(attendance));
+  const removedIndex=people.findIndex(p=>p.code===person.code);if(removedIndex<0)return;
+  const remaining=people.filter((_,idx)=>idx!==removedIndex),oldToNewCode={};
+  remaining.forEach((p,idx)=>{oldToNewCode[String(p.code)]=String(idx+1);});
   people=renumberPeople(remaining);
-  for(const k of Object.keys(attendance)){
-    attendance[k]=remapAttendanceRecords(attendance[k],oldToNewCode);
-  }
+  for(const k of Object.keys(attendance))attendance[k]=remapAttendanceRecords(attendance[k],oldToNewCode);
   if(editingCode===person.code)editingCode=null;
-
   syncAllViews();
-  message(`تمت إزالة «${person.name}» من الكشف وتحديث الترقيم فورًا.`);
-
-  try{
-    await saveRoster();
-    await saveAllSessions();
-    message(`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`);
-  }catch(e){
-    people=oldPeople;
-    attendance=oldAttendance;
-    syncAllViews();
-    message(err(e),true);
-  }
+  try{await saveRoster();await saveAllSessions();message(`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`);}
+  catch(e){people=oldPeople;attendance=oldAttendance;syncAllViews();message(err(e),true);}
 }
 
 function sortByMetric(list,sortMode,getScore){
@@ -820,12 +779,7 @@ function sortByMetric(list,sortMode,getScore){
     return(Number(a.code)||0)-(Number(b.code)||0);
   });
 }
-
-function percentBadgeClass(percent){
-  if(percent>=75)return 'pct-high';
-  if(percent>=40)return 'pct-mid';
-  return 'pct-low';
-}
+function percentBadgeClass(percent){return percent>=75?'pct-high':percent>=40?'pct-mid':'pct-low';}
 
 function renderStats(){
   if(isGuest)return;
@@ -838,44 +792,17 @@ function renderStats(){
     if(g==='tuesday')ts++;else if(g==='friday')fs++;else os++;
     for(const c of Object.keys(rs))if(counts[c]){counts[c][g]++;total++;}
   }
-  $('tuesdaySessions').textContent=ts;
-  $('fridaySessions').textContent=fs;
-  $('otherSessions').textContent=os;
-  $('totalAttendances').textContent=total;
-
-  const avgOverall=people.length?(total/people.length).toFixed(1):'0';
-  $('avgServantOverall').textContent=avgOverall;
-
-  const allTotals=people.map(p=>{
-    const c=counts[p.code];
-    return{name:p.name,sum:c.tuesday+c.friday+c.other};
-  });
+  $('tuesdaySessions').textContent=ts;$('fridaySessions').textContent=fs;$('otherSessions').textContent=os;$('totalAttendances').textContent=total;
+  $('avgServantOverall').textContent=people.length?(total/people.length).toFixed(1):'0';
+  const allTotals=people.map(p=>{const c=counts[p.code];return{name:p.name,sum:c.tuesday+c.friday+c.other};});
   const maxOverall=allTotals.reduce((m,x)=>Math.max(m,x.sum),0);
-  if(maxOverall>0){
-    const topNames=allTotals.filter(x=>x.sum===maxOverall).map(x=>x.name);
-    $('topServantOverall').textContent=`${topNames.join('، ')} (${maxOverall})`;
-  }else{
-    $('topServantOverall').textContent='—';
-  }
-
-  const q=($('statsSearch')?.value||'').trim().toLocaleLowerCase('ar');
-  const sortMode=$('statsSort')?.value||'code';
-  const filtered=people.filter(p=>p.name.toLocaleLowerCase('ar').includes(q)||p.code.toLocaleLowerCase('ar').includes(q));
-  const list=sortByMetric(filtered,sortMode,p=>{
-    const c=counts[p.code];
-    return c.tuesday+c.friday+c.other;
-  });
-
-  lastStatsRows=list.map(p=>{
-    const c=counts[p.code],sum=c.tuesday+c.friday+c.other;
-    return{code:p.code,name:p.name,tuesday:c.tuesday,friday:c.friday,other:c.other,total:sum,isTop:maxOverall>0&&sum===maxOverall};
-  });
-
-  $('statsRows').innerHTML='';
-  $('statsEmpty').classList.toggle('hidden',lastStatsRows.length>0);
+  $('topServantOverall').textContent=maxOverall>0?`${allTotals.filter(x=>x.sum===maxOverall).map(x=>x.name).join('، ')} (${maxOverall})`:'—';
+  const q=($('statsSearch')?.value||'').trim().toLocaleLowerCase('ar'),sortMode=$('statsSort')?.value||'code';
+  const list=sortByMetric(people.filter(p=>p.name.toLocaleLowerCase('ar').includes(q)||p.code.toLocaleLowerCase('ar').includes(q)),sortMode,p=>{const c=counts[p.code];return c.tuesday+c.friday+c.other;});
+  lastStatsRows=list.map(p=>{const c=counts[p.code],sum=c.tuesday+c.friday+c.other;return{code:p.code,name:p.name,tuesday:c.tuesday,friday:c.friday,other:c.other,total:sum,isTop:maxOverall>0&&sum===maxOverall};});
+  $('statsRows').innerHTML='';$('statsEmpty').classList.toggle('hidden',lastStatsRows.length>0);
   lastStatsRows.forEach(item=>{
-    const tr=document.createElement('tr');
-    if(item.isTop)tr.className='top-att-row';
+    const tr=document.createElement('tr');if(item.isTop)tr.className='top-att-row';
     tr.innerHTML=`<td class="code">${esc(item.code)}</td><td>${esc(item.name)}</td><td>${item.tuesday}</td><td>${item.friday}</td><td>${item.other}</td><td><strong>${item.total}</strong></td>`;
     $('statsRows').appendChild(tr);
   });
@@ -885,58 +812,26 @@ function renderMonthlyReport(){
   if(isGuest)return;
   const year=Number($('reportYear').value),from=Number($('fromMonth').value),to=Number($('toMonth').value);
   if(!year||from<1||to>12||from>to){
-    $('reportTotal').textContent='راجع السنة ونطاق الشهور؛ يجب أن يكون شهر البداية قبل شهر النهاية أو مساويًا له.';
-    $('reportRows').innerHTML='';
-    $('reportEmpty').classList.add('hidden');
-    $('topServantPeriod').textContent='—';
-    $('avgPercentPeriod').textContent='0%';
-    lastReportRows=[];
-    lastReportPeriod='';
-    return;
+    $('reportTotal').textContent='راجع السنة ونطاق الشهور.';$('reportRows').innerHTML='';lastReportRows=[];lastReportPeriod='';return;
   }
   const start=`${year}-${String(from).padStart(2,'0')}`,end=`${year}-${String(to).padStart(2,'0')}`,counts=Object.fromEntries(people.map(p=>[p.code,0]));
   let sessions=0;
   for(const[k,records]of Object.entries(attendance)){
-    const sep=k.lastIndexOf('|');
-    if(sep<0)continue;
-    if(!Object.keys(records||{}).length)continue;
-    const date=k.slice(sep+1),month=date.slice(0,7);
-    if(month<start||month>end)continue;
-    sessions++;
-    for(const code of Object.keys(records||{}))if(Object.hasOwn(counts,code))counts[code]++;
+    const sep=k.lastIndexOf('|');if(sep<0||!Object.keys(records||{}).length)continue;
+    const month=k.slice(sep+1).slice(0,7);if(month<start||month>end)continue;
+    sessions++;for(const code of Object.keys(records||{}))if(Object.hasOwn(counts,code))counts[code]++;
   }
-  const period=`${months[from-1]} إلى ${months[to-1]} ${year}`;
   lastReportPeriod=`${year}-${String(from).padStart(2,'0')}-to-${String(to).padStart(2,'0')}`;
-  $('reportTotal').textContent=`الفترة: ${period} — إجمالي الاجتماعات والخدمات المسجلة: ${sessions}`;
-
+  $('reportTotal').textContent=`الفترة: ${months[from-1]} إلى ${months[to-1]} ${year} — إجمالي الاجتماعات والخدمات المسجلة: ${sessions}`;
   const maxAttended=people.reduce((m,p)=>Math.max(m,counts[p.code]),0);
-  if(sessions>0&&maxAttended>0){
-    const topPeriod=people.filter(p=>counts[p.code]===maxAttended).map(p=>p.name);
-    const topPct=Math.round(maxAttended/sessions*100);
-    $('topServantPeriod').textContent=`${topPeriod.join('، ')} (${maxAttended} / ${topPct}%)`;
-  }else{
-    $('topServantPeriod').textContent='—';
-  }
-
-  const avgPct=sessions&&people.length?Math.round(people.reduce((acc,p)=>acc+(counts[p.code]/sessions*100),0)/people.length):0;
-  $('avgPercentPeriod').textContent=`${avgPct}%`;
-
-  const q=($('reportSearch')?.value||'').trim().toLocaleLowerCase('ar');
-  const sortMode=$('reportSort')?.value||'code';
-  const filtered=people.filter(p=>p.name.toLocaleLowerCase('ar').includes(q)||p.code.toLocaleLowerCase('ar').includes(q));
-  const list=sortByMetric(filtered,sortMode,p=>counts[p.code]);
-
-  lastReportRows=list.map(p=>{
-    const attended=counts[p.code],percent=sessions?Math.round(attended/sessions*100):0;
-    return{code:p.code,name:p.name,attended,sessions,percent,isTop:maxAttended>0&&attended===maxAttended,isLow:sessions>0&&percent<40};
-  });
-
-  $('reportRows').innerHTML='';
-  $('reportEmpty').classList.toggle('hidden',lastReportRows.length>0);
+  $('topServantPeriod').textContent=(sessions>0&&maxAttended>0)?`${people.filter(p=>counts[p.code]===maxAttended).map(p=>p.name).join('، ')} (${maxAttended} / ${Math.round(maxAttended/sessions*100)}%)`:'—';
+  $('avgPercentPeriod').textContent=`${sessions&&people.length?Math.round(people.reduce((acc,p)=>acc+(counts[p.code]/sessions*100),0)/people.length):0}%`;
+  const q=($('reportSearch')?.value||'').trim().toLocaleLowerCase('ar'),sortMode=$('reportSort')?.value||'code';
+  const list=sortByMetric(people.filter(p=>p.name.toLocaleLowerCase('ar').includes(q)||p.code.toLocaleLowerCase('ar').includes(q)),sortMode,p=>counts[p.code]);
+  lastReportRows=list.map(p=>{const attended=counts[p.code],percent=sessions?Math.round(attended/sessions*100):0;return{code:p.code,name:p.name,attended,sessions,percent,isTop:maxAttended>0&&attended===maxAttended,isLow:sessions>0&&percent<40};});
+  $('reportRows').innerHTML='';$('reportEmpty').classList.toggle('hidden',lastReportRows.length>0);
   lastReportRows.forEach(item=>{
-    const tr=document.createElement('tr');
-    if(item.isTop)tr.className='top-att-row';
-    else if(item.isLow)tr.className='low-att-row';
+    const tr=document.createElement('tr');if(item.isTop)tr.className='top-att-row';else if(item.isLow)tr.className='low-att-row';
     tr.innerHTML=`<td class="code">${esc(item.code)}</td><td>${esc(item.name)}</td><td><strong>${item.attended}</strong></td><td>${item.attended} من ${item.sessions}</td><td><span class="pct-badge ${percentBadgeClass(item.percent)}">${item.percent}%</span></td>`;
     $('reportRows').appendChild(tr);
   });
@@ -944,66 +839,74 @@ function renderMonthlyReport(){
 
 async function toggle(code){
   if(isGuest)return;
-  const k=key();
-  if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ أولًا.',true);return;}
+  const k=key();if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ أولًا.',true);return;}
   attendance[k]??={};
   if(attendance[k][code])delete attendance[k][code];
   else attendance[k][code]={time:new Date().toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit',second:'2-digit'})};
   render();
-  try{
-    await saveSession();
-    renderMonthlyReport();
-    message('تم تحديث الحضور وحفظه.');
-  }catch(e){
-    message(err(e),true);
-    await loadData();
-  }
+  try{await saveSession();renderMonthlyReport();message('تم تحديث الحضور وحفظه.');}
+  catch(e){message(err(e),true);await loadData();}
 }
 
-function roleLabel(role){
-  if(role==='admin')return 'أدمن كامل';
-  if(role==='editor')return 'محرر';
-  return 'زائر';
+function roleLabel(role){return role==='admin'?'أدمن كامل':role==='editor'?'محرر':'زائر';}
+
+function renderAccessRequests(snap){
+  const box=$('accessRequestList');
+  if(!box)return;
+  box.innerHTML='';
+  const pendingDocs=snap.docs.filter(d=>(d.data()?.status||'pending')==='pending');
+  if(!pendingDocs.length){box.innerHTML='<p class="note">لا توجد طلبات انضمام معلقة حاليًا.</p>';return;}
+  pendingDocs.forEach(reqDoc=>{
+    const data=reqDoc.data()||{};
+    const email=normalizeEmail(data.email||reqDoc.id);
+    const requestedRole=data.role==='admin'?'admin':'editor';
+    const row=document.createElement('div');
+    row.className='permission-row';
+    row.innerHTML=`<div><strong>${esc(email||reqDoc.id)}</strong><span class="role-tag">${esc(roleLabel(requestedRole))}</span></div><div class="actions"><select class="req-role-select" aria-label="دور ${esc(email)}"><option value="editor" ${requestedRole==='editor'?'selected':''}>محرر (Editor)</option><option value="admin" ${requestedRole==='admin'?'selected':''}>أدمن كامل (Admin)</option></select><button type="button" data-accept>قبول</button><button type="button" class="danger" data-deny>رفض</button></div>`;
+    row.querySelector('[data-accept]').onclick=async()=>{
+      if(!isAdmin||!isValidEmail(email))return;
+      const chosenRole=row.querySelector('.req-role-select')?.value==='admin'?'admin':'editor';
+      try{
+        await setDoc(doc(db,'email_roles',email),{email,role:chosenRole,updatedAt:Date.now()});
+        await updateDoc(doc(db,'access_requests',reqDoc.id),{status:'approved',role:chosenRole,reviewedBy:normalizeEmail(currentUser?.email||''),reviewedAt:Date.now()});
+        await renderEmailRoles();
+        message(`تم قبول «${email}» ومنحه صلاحية ${roleLabel(chosenRole)}.`);
+      }catch(e){message(err(e),true);}
+    };
+    row.querySelector('[data-deny]').onclick=async()=>{
+      if(!isAdmin)return;
+      try{
+        await updateDoc(doc(db,'access_requests',reqDoc.id),{status:'rejected',reviewedBy:normalizeEmail(currentUser?.email||''),reviewedAt:Date.now()});
+        message(`تم رفض طلب «${email||reqDoc.id}».`);
+      }catch(e){message(err(e),true);}
+    };
+    box.appendChild(row);
+  });
 }
 
 async function renderEmailRoles(){
   if(!isAdmin)return;
   try{
     const snap=await getDocs(collection(db,'email_roles'));
-    const box=$('emailRoleList');
-    box.innerHTML='';
+    const box=$('emailRoleList');box.innerHTML='';
     const docs=snap.docs.filter(d=>normalizeEmail(d.id)!==normalizeEmail(ADMIN_EMAIL));
-    if(!docs.length){
-      box.innerHTML='<p class="note">لا توجد صلاحيات مضافة بالبريد الإلكتروني حتى الآن.</p>';
-      return;
-    }
+    if(!docs.length){box.innerHTML='<p class="note">لا توجد صلاحيات مضافة بالبريد الإلكتروني حتى الآن.</p>';return;}
     docs.forEach(d=>{
-      const data=d.data()||{};
-      const email=normalizeEmail(data.email||d.id);
-      const role=data.role==='admin'?'admin':'editor';
-      const row=document.createElement('div');
-      row.className='permission-row';
+      const data=d.data()||{},email=normalizeEmail(data.email||d.id),role=data.role==='admin'?'admin':'editor';
+      const row=document.createElement('div');row.className='permission-row';
       row.innerHTML=`<div><strong>${esc(email)}</strong><span class="role-tag ${role==='admin'?'admin-tag':''}">${esc(roleLabel(role))}</span></div><div class="actions"><button type="button" class="secondary" data-switch>${role==='admin'?'تحويل إلى محرر':'ترقية إلى أدمن'}</button><button type="button" class="danger" data-remove>سحب الصلاحية</button></div>`;
       row.querySelector('[data-switch]').onclick=async()=>{
         const nextRole=role==='admin'?'editor':'admin';
-        try{
-          await setDoc(doc(db,'email_roles',email),{email,role:nextRole,updatedAt:Date.now()});
-          await renderEmailRoles();
-          message(`تم تحديث صلاحية «${email}» إلى ${roleLabel(nextRole)}.`);
-        }catch(e){message(err(e),true);}
+        try{await setDoc(doc(db,'email_roles',email),{email,role:nextRole,updatedAt:Date.now()});await renderEmailRoles();message(`تم تحديث صلاحية «${email}» إلى ${roleLabel(nextRole)}.`);}
+        catch(e){message(err(e),true);}
       };
       row.querySelector('[data-remove]').onclick=async()=>{
-        try{
-          await deleteDoc(doc(db,'email_roles',email));
-          await renderEmailRoles();
-          message(`تم سحب الصلاحية من «${email}».`);
-        }catch(e){message(err(e),true);}
+        try{await deleteDoc(doc(db,'email_roles',email));await renderEmailRoles();message(`تم سحب الصلاحية من «${email}».`);}
+        catch(e){message(err(e),true);}
       };
       box.appendChild(row);
     });
-  }catch(e){
-    $('emailRoleList').textContent=err(e);
-  }
+  }catch(e){$('emailRoleList').textContent=err(e);}
 }
 
 async function renderUsers(){
@@ -1015,14 +918,11 @@ async function renderUsers(){
     const users=snap.docs.filter(d=>d.id!==currentUser.uid);
     if(!users.length){$('userList').textContent='لا توجد حسابات مسجلة أخرى بعد.';return;}
     users.forEach(d=>{
-      const u=d.data(),editor=u.role==='editor',row=document.createElement('div');
-      row.className='permission-row';
+      const u=d.data(),editor=u.role==='editor',row=document.createElement('div');row.className='permission-row';
       row.innerHTML=`<span>${esc(u.email||`زائر بلا بريد (${d.id.slice(0,8)}…)`)}</span><button class="${editor?'danger':'secondary'}">${editor?'سحب صلاحية التحرير':'منح صلاحية التحرير'}</button>`;
       row.querySelector('button').onclick=async()=>{
-        try{
-          await setDoc(doc(db,'users',d.id),{email:u.email||null,role:editor?'viewer':'editor'});
-          await renderUsers();
-        }catch(e){message(err(e),true);}
+        try{await setDoc(doc(db,'users',d.id),{email:u.email||null,role:editor?'viewer':'editor'});await renderUsers();}
+        catch(e){message(err(e),true);}
       };
       $('userList').appendChild(row);
     });
@@ -1032,19 +932,14 @@ async function renderUsers(){
 $('roleAssignForm').onsubmit=async e=>{
   e.preventDefault();
   if(!isAdmin)return;
-  const email=normalizeEmail($('roleEmailInput').value);
-  const role=$('roleSelect').value==='admin'?'admin':'editor';
+  const email=normalizeEmail($('roleEmailInput').value),role=$('roleSelect').value==='admin'?'admin':'editor';
   if(!isValidEmail(email)){message('أدخل بريدًا إلكترونيًا صحيحًا.',true);return;}
   if(email===normalizeEmail(ADMIN_EMAIL)){message('هذا الحساب هو الأدمن الأساسي بالفعل.',true);return;}
-  try{
-    await setDoc(doc(db,'email_roles',email),{email,role,updatedAt:Date.now()});
-    $('roleEmailInput').value='';
-    await renderEmailRoles();
-    message(`تم حفظ صلاحية «${roleLabel(role)}» للبريد ${email}.`);
-  }catch(x){message(err(x),true);}
+  try{await setDoc(doc(db,'email_roles',email),{email,role,updatedAt:Date.now()});$('roleEmailInput').value='';await renderEmailRoles();message(`تم حفظ صلاحية «${roleLabel(role)}» للبريد ${email}.`);}
+  catch(x){message(err(x),true);}
 };
 
-function busy(v){$('loginBtn').disabled=v;$('signupBtn').disabled=v;$('guestBtn').disabled=v;}
+function busy(v){$('loginBtn').disabled=v;$('requestAccessBtn').disabled=v;$('guestBtn').disabled=v;}
 
 $('authForm').onsubmit=async e=>{
   e.preventDefault();
@@ -1055,90 +950,55 @@ $('authForm').onsubmit=async e=>{
   finally{busy(false);}
 };
 
-$('signupBtn').onclick=async()=>{
-  if(!$('email').value.trim()||$('password').value.length<6){message('اكتب البريد وكلمة مرور 6 أحرف على الأقل.',true);return;}
+$('requestAccessBtn').onclick=async()=>{
+  const email=normalizeEmail($('email').value);
+  if(!isValidEmail(email)){message('اكتب بريدًا إلكترونيًا صحيحًا أولًا لإرسال طلب الانضمام.',true);return;}
   busy(true);
   try{
-    const c=await createUserWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);
-    await setDoc(doc(db,'users',c.user.uid),{email:c.user.email,role:'viewer'});
+    if(!auth.currentUser){await signInAnonymously(auth);}
+    const uid=auth.currentUser?.uid||'anon';
+    const docId=`${email.replace(/[^a-z0-9._-]/g,'_')}_${uid.slice(0,8)}`;
+    await setDoc(doc(db,'access_requests',docId),{email,role:'editor',status:'pending',uid,createdAt:Date.now()});
+    message('تم إرسال طلب الانضمام للأدمن؛ انتظر الموافقة.');
   }catch(x){message(err(x),true);}
   finally{busy(false);}
 };
 
-$('guestBtn').onclick=async()=>{
-  busy(true);
-  try{await signInAnonymously(auth);}
-  catch(x){message(err(x),true);}
-  finally{busy(false);}
-};
-
-$('topLogoutBtn').onclick=async()=>{
-  try{await signOut(auth);}
-  catch(x){message(err(x),true);}
-};
-
+$('guestBtn').onclick=async()=>{busy(true);try{await signInAnonymously(auth);}catch(x){message(err(x),true);}finally{busy(false);}};
+$('topLogoutBtn').onclick=async()=>{try{await signOut(auth);}catch(x){message(err(x),true);}};
 $('meeting').onchange=()=>$('customMeetingField').classList.toggle('hidden',$('meeting').value!=='other');
-$('loadBtn').onclick=async()=>{
-  if(isGuest)return;
-  if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ.',true);return;}
-  try{await loadData();message(`تم عرض كشف «${type()}» بتاريخ ${$('date').value}.`);}
-  catch(e){message(err(e),true);}
-};
+$('loadBtn').onclick=async()=>{if(isGuest)return;if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ.',true);return;}try{await loadData();message(`تم عرض كشف «${type()}» بتاريخ ${$('date').value}.`);}catch(e){message(err(e),true);}};
 
 $('addForm').onsubmit=async e=>{
-  e.preventDefault();
-  if(isGuest||!canAdd)return;
-  const name=$('newName').value.trim();
-  if(!name)return;
-  const old=people.map(x=>({...x}));
-  people=renumberPeople([...people,{name}]);
-  $('newName').value='';
-  syncAllViews();
-  try{
-    await saveRoster();
-    message(`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`);
-  }catch(x){
-    people=old;
-    syncAllViews();
-    message(err(x),true);
-  }
+  e.preventDefault();if(isGuest||!canAdd)return;
+  const name=$('newName').value.trim();if(!name)return;
+  const old=people.map(x=>({...x}));people=renumberPeople([...people,{name}]);$('newName').value='';syncAllViews();
+  try{await saveRoster();message(`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`);}
+  catch(x){people=old;syncAllViews();message(err(x),true);}
 };
 
-$('search').oninput=render;
-$('statsSearch').oninput=renderStats;
-$('statsSort').onchange=renderStats;
-$('reportSearch').oninput=renderMonthlyReport;
-$('reportSort').onchange=renderMonthlyReport;
-$('runReport').onclick=renderMonthlyReport;
-$('bdayMonthFilter').onchange=renderBirthdays;
-$('bdaySort').onchange=renderBirthdays;
-$('bdaySearch').oninput=renderBirthdays;
+$('search').oninput=render;$('statsSearch').oninput=renderStats;$('statsSort').onchange=renderStats;
+$('reportSearch').oninput=renderMonthlyReport;$('reportSort').onchange=renderMonthlyReport;$('runReport').onclick=renderMonthlyReport;
+$('bdayMonthFilter').onchange=renderBirthdays;$('bdaySort').onchange=renderBirthdays;$('bdaySearch').oninput=renderBirthdays;
 $('exportBirthdays').onclick=exportBirthdaysCalendar;
 
 $('exportBtn').onclick=()=>{
   const q=($('search')?.value||'').trim().toLocaleLowerCase('ar'),records=attendance[key()]||{},list=people.filter(p=>String(p.name||'').toLocaleLowerCase('ar').includes(q)||String(p.code||'').includes(q));
-  const meetingName=type()||'',sheetDate=$('date').value||'';
-  const rows=[['الاجتماع أو الخدمة','التاريخ','الكود','الاسم','الحالة','وقت التسجيل'],...list.map(p=>[meetingName,sheetDate,p.code,p.name,records[p.code]?'حاضر':'لم يسجل',records[p.code]?.time||''])];
-  downloadCsv(`attendance-${sheetDate||'sheet'}.csv`,rows);
+  downloadCsv(`attendance-${$('date').value||'sheet'}.csv`,[['الاجتماع أو الخدمة','التاريخ','الكود','الاسم','الحالة','وقت التسجيل'],...list.map(p=>[type()||'', $('date').value||'', p.code, p.name, records[p.code]?'حاضر':'لم يسجل', records[p.code]?.time||''])]);
 };
-
 $('exportReportBtn').onclick=()=>{
-  const rows=[['الفترة','الكود','اسم الخادم','مرات الحضور','من إجمالي الاجتماعات','النسبة'],...lastReportRows.map(r=>[lastReportPeriod||'',r.code,r.name,r.attended,`${r.attended} من ${r.sessions}`,`${r.percent}%`])];
-  downloadCsv(`report-${lastReportPeriod||'period'}.csv`,rows);
+  downloadCsv(`report-${lastReportPeriod||'period'}.csv`,[['الفترة','الكود','اسم الخادم','مرات الحضور','من إجمالي الاجتماعات','النسبة'],...lastReportRows.map(r=>[lastReportPeriod||'',r.code,r.name,r.attended,`${r.attended} من ${r.sessions}`,`${r.percent}%`])]);
 };
-
 $('exportStatsBtn').onclick=()=>{
   const exportDate=new Date().toISOString().slice(0,10);
-  const rows=[['تاريخ التصدير','الكود','اسم الخادم','الثلاثاء','الجمعة','أخرى','الإجمالي'],...lastStatsRows.map(r=>[exportDate,r.code,r.name,r.tuesday,r.friday,r.other,r.total])];
-  downloadCsv(`stats-total-${exportDate}.csv`,rows);
+  downloadCsv(`stats-total-${exportDate}.csv`,[['تاريخ التصدير','الكود','اسم الخادم','الثلاثاء','الجمعة','أخرى','الإجمالي'],...lastStatsRows.map(r=>[exportDate,r.code,r.name,r.tuesday,r.friday,r.other,r.total])]);
 };
 
 document.querySelectorAll('#tabs button').forEach(btn=>{
   btn.onclick=()=>{
     const target=btn.dataset.page;
     if(isGuest&&target!=='birthdaysPage')return;
-    document.querySelectorAll('#tabs button').forEach(b=>b.classList.remove('active'));
-    btn.classList.add('active');
+    document.querySelectorAll('#tabs button').forEach(b=>b.classList.remove('active'));btn.classList.add('active');
     document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===target));
     if(target==='statsPage'){renderStats();renderMonthlyReport();}
     if(target==='birthdaysPage')renderBirthdays();
@@ -1147,70 +1007,40 @@ document.querySelectorAll('#tabs button').forEach(btn=>{
 
 onAuthStateChanged(auth,async user=>{
   currentUser=user;
-  unsubscribeUsers?.();
-  unsubscribeUsers=null;
-  unsubscribeEmailRoles?.();
-  unsubscribeEmailRoles=null;
+  unsubscribeUsers?.();unsubscribeUsers=null;
+  unsubscribeEmailRoles?.();unsubscribeEmailRoles=null;
+  unsubscribeAccessRequests?.();unsubscribeAccessRequests=null;
   if(!user){
     isAdmin=canAdd=isGuest=false;
-    $('authCard').classList.remove('hidden');
-    $('app').classList.add('hidden');
-    $('tabs').classList.add('hidden');
-    $('addCard').classList.add('hidden');
-    $('adminCard').classList.add('hidden');
-    $('topLogoutBtn').classList.add('hidden');
-    message('للدخول السريع، اضغط «دخول عادي بدون كلمة مرور».');
+    $('authCard').classList.remove('hidden');$('app').classList.add('hidden');$('tabs').classList.add('hidden');
+    $('addCard').classList.add('hidden');$('adminCard').classList.add('hidden');$('topLogoutBtn').classList.add('hidden');
+    message('للدخول السريع، اضغط «دخول عادي بدون كلمة مرور»، أو اكتب بريدك واضغط «إرسال طلب انضمام».');
     return;
   }
   isGuest=user.isAnonymous;
   if(isGuest){
-    isAdmin=false;
-    canAdd=false;
-    $('authCard').classList.add('hidden');
-    $('topLogoutBtn').classList.remove('hidden');
-    $('app').classList.remove('hidden');
-    $('tabs').classList.remove('hidden');
-    applyGuestView();
-    await loadData();
-    return;
+    isAdmin=false;canAdd=false;
+    $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
+    applyGuestView();await loadData();return;
   }
-  const email=normalizeEmail(user.email);
-  let emailRole=null;
-  if(email){
-    try{
-      const rSnap=await getDoc(doc(db,'email_roles',email));
-      if(rSnap.exists())emailRole=rSnap.data().role||null;
-    }catch(_){}
-  }
+  const email=normalizeEmail(user.email);let emailRole=null;
+  if(email){try{const rSnap=await getDoc(doc(db,'email_roles',email));if(rSnap.exists())emailRole=rSnap.data().role||null;}catch(_){}}
   isAdmin=email===normalizeEmail(ADMIN_EMAIL)||emailRole==='admin';
   let hasExtra=false;
-  try{
-    const uSnap=await getDoc(doc(db,'users',user.uid));
-    const role=uSnap.exists()?uSnap.data().role:null;
-    hasExtra=emailRole==='editor'||role==='editor'||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);
-  }catch(_){}
+  try{const uSnap=await getDoc(doc(db,'users',user.uid));const role=uSnap.exists()?uSnap.data().role:null;hasExtra=emailRole==='editor'||role==='editor'||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);}catch(_){}
   canAdd=isAdmin||hasExtra;
-  $('authCard').classList.add('hidden');
-  $('topLogoutBtn').classList.remove('hidden');
-  $('app').classList.remove('hidden');
-  $('tabs').classList.remove('hidden');
-  $('addCard').classList.toggle('hidden',!canAdd);
-  $('adminCard').classList.toggle('hidden',!isAdmin);
-  applyGuestView();
-  syncMobileSections();
-  await loadData();
+  $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
+  $('addCard').classList.toggle('hidden',!canAdd);$('adminCard').classList.toggle('hidden',!isAdmin);
+  applyGuestView();syncMobileSections();await loadData();
   if(isAdmin){
     await renderUsers();
     unsubscribeUsers=onSnapshot(collection(db,'users'),()=>renderUsers());
     unsubscribeEmailRoles=onSnapshot(collection(db,'email_roles'),()=>renderEmailRoles());
+    unsubscribeAccessRequests=onSnapshot(collection(db,'access_requests'),snap=>renderAccessRequests(snap),e=>{if($('accessRequestList'))$('accessRequestList').textContent=err(e);});
   }
 });
 
-if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>{
-    navigator.serviceWorker.register('./sw.js').catch(()=>{});
-  });
-}
+if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});}
 </script>
 </body>
 </html>
