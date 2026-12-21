@@ -39,6 +39,9 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .remove-btn{margin-inline-start:10px}
 .summary{display:flex;gap:10px;flex-wrap:wrap}
 .pill{padding:9px 13px;background:#edf5ef;border-radius:12px;color:#285642;font-weight:700;font-size:14px}
+.sync-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:#edf5ef;border:1px solid #d5e4d9;margin-bottom:12px;font-size:13px;font-weight:700}
+.sync-bar.offline{background:#fff6e6;border-color:#f0d7a3;color:#8a5a00}
+.sync-bar button{padding:7px 12px;font-size:12px}
 .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;margin-bottom:12px}
 .toolbar-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .toolbar input{max-width:260px}
@@ -61,6 +64,7 @@ tr:last-child td{border-bottom:0}
 .quick-strip{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .quick-chip{padding:8px 12px;border-radius:10px;background:#f4f8f5;border:1px solid #dce8e0;font-size:13px;color:#244537}
 .quick-chip strong{color:#173b32}
+.upcoming-box{padding:12px 14px;border-radius:12px;background:#f2fbf5;border:1px solid #cfe7d7;margin-bottom:12px;font-size:13px;color:#1d4e38}
 .actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .actions button{padding:7px 10px;font-size:13px}
 .pencil-btn{padding:5px 9px!important;font-size:13px!important;line-height:1.2}
@@ -132,7 +136,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="top-bar">
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
-        <h1>حضور الخدام <span class="ver-badge">v2.9.4</span></h1>
+        <h1>حضور الخدام <span class="ver-badge">v2.9.5</span></h1>
       </div>
       <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
     </div>
@@ -185,6 +189,10 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     </section>
 
     <section class="card">
+      <div id="syncBar" class="sync-bar" role="status">
+        <span id="syncStatusText">متصل • 0 تعديل معلّق</span>
+        <button id="syncNowBtn" class="secondary" type="button">مزامنة الآن</button>
+      </div>
       <div class="toolbar">
         <h2 style="font-size:20px;margin:0">كشف الحضور</h2>
         <div class="summary">
@@ -304,6 +312,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         </div>
         <button id="exportBirthdays" type="button">تنزيل تقويم أعياد الميلاد</button>
       </div>
+      <div id="upcomingBirthdaysBox" class="upcoming-box">أعياد ميلاد خلال 14 يومًا: —</div>
       <div class="toolbar">
         <div class="bday-filters">
           <select id="bdayMonthFilter" aria-label="اختر الشهر">
@@ -370,9 +379,10 @@ const ADMIN_EMAIL='andrewmaher434@gmail.com',EXTRA_EDITORS=['remonda.rauof.aziz@
 
 const OFFLINE_CACHE_KEY='unique-attendance-cache-v1';
 const OFFLINE_QUEUE_KEY='unique-attendance-queue-v1';
+const CUSTOM_MEETING_KEY='unique-attendance-custom-meeting-v1';
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
-let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,people=[],attendance={},unsubscribeUsers=null,unsubscribeEmailRoles=null,unsubscribeAccessRequests=null;
+let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,people=[],deletedIds={},attendance={},unsubscribeUsers=null,unsubscribeEmailRoles=null,unsubscribeAccessRequests=null;
 let lastReportRows=[],lastReportPeriod='';
 let lastStatsRows=[];
 let adminDetailsTouched=false;
@@ -381,6 +391,8 @@ let userOverrodeMeeting=false;
 let isSyncingQueue=false;
 
 $('date').value=new Date().toLocaleDateString('en-CA');
+const savedCustomMeeting=localStorage.getItem(CUSTOM_MEETING_KEY)||'';
+if(savedCustomMeeting)$('customMeeting').value=savedCustomMeeting;
 const now=new Date();
 function applyDefaultMeetingByDay(dateStr=$('date')?.value){
   if(!$('meeting')||userOverrodeMeeting)return;
@@ -485,7 +497,7 @@ function downloadCsv(filename,rows){
   a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-/* ---------- Offline Cache & Queue (Conflict-aware) ---------- */
+/* ---------- Offline Cache & Queue (Conflict-aware + Tombstones) ---------- */
 function readQueue(){
   try{
     const raw=JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY)||'[]');
@@ -500,6 +512,7 @@ function saveOfflineSnapshot(){
   try{
     localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({
       people,
+      deletedIds,
       attendance,
       savedAt:Date.now()
     }));
@@ -509,15 +522,30 @@ function loadOfflineSnapshot(){
   try{
     const snap=JSON.parse(localStorage.getItem(OFFLINE_CACHE_KEY)||'null');
     if(!snap)return false;
-    if(Array.isArray(snap.people)&&snap.people.length)people=renumberPeople(snap.people);
+    if(snap.deletedIds&&typeof snap.deletedIds==='object')deletedIds=snap.deletedIds;
+    if(Array.isArray(snap.people)&&snap.people.length){
+      people=renumberPeople(snap.people.filter(p=>!deletedIds[String(p.id||'')]));
+    }
     if(snap.attendance&&typeof snap.attendance==='object')attendance=snap.attendance;
     return true;
   }catch(_){return false;}
 }
 function renderSyncBadge(){
-  if(isGuest||!currentUser)return;
   const pending=readQueue().length;
   const online=navigator.onLine;
+  const bar=$('syncBar');
+  const txt=$('syncStatusText');
+  const btn=$('syncNowBtn');
+  if(bar&&txt){
+    bar.classList.toggle('offline',!online);
+    const stateLabel=online?'متصل':'أوفلاين';
+    const syncingLabel=isSyncingQueue?' • جارٍ المزامنة...':'';
+    txt.textContent=`${stateLabel} • ${pending} تعديل معلّق${syncingLabel}`;
+  }
+  if(btn){
+    btn.disabled=!online||pending===0||isSyncingQueue||isGuest;
+  }
+  if(isGuest||!currentUser)return;
   if(pending>0){
     message(
       online
@@ -580,21 +608,27 @@ async function applyOpToFirestore(op){
   if(op.type==='save_roster'){
     const rosterRef=doc(db,'settings','roster');
     const snap=await getDoc(rosterRef);
-    const remotePeople=snap.exists()&&Array.isArray(snap.data()?.people)?snap.data().people:[];
+    const remoteData=snap.exists()?snap.data():{};
+    const remotePeople=Array.isArray(remoteData?.people)?remoteData.people:[];
+    const remoteDeleted=remoteData?.deletedIds&&typeof remoteData.deletedIds==='object'?remoteData.deletedIds:{};
+    const mergedDeleted={...remoteDeleted,...(op.deletedIds||{}),...deletedIds};
     const byKey=new Map();
     for(const p of remotePeople){
       const k=String(p.id||p.name).trim();
+      if(mergedDeleted[k])continue;
       byKey.set(k,{...p});
     }
     for(const p of op.people){
       const k=String(p.id||p.name).trim();
+      if(mergedDeleted[k])continue;
       const prev=byKey.get(k);
       if(!prev||(p.updatedAt||op.updatedAt)>=(prev.updatedAt||0)){
         byKey.set(k,{...prev,...p,updatedAt:p.updatedAt||op.updatedAt});
       }
     }
     const merged=renumberPeople(Array.from(byKey.values()));
-    await setDoc(rosterRef,{people:merged,updatedAt:Date.now()});
+    deletedIds=mergedDeleted;
+    await setDoc(rosterRef,{people:merged,deletedIds:mergedDeleted,updatedAt:Date.now()});
     for(const p of merged){
       await setDoc(
         doc(db,'public_birthdays',p.code),
@@ -609,6 +643,7 @@ async function flushOfflineQueue(){
   const queue=readQueue();
   if(!queue.length)return;
   isSyncingQueue=true;
+  renderSyncBadge();
   try{
     const remaining=[];
     for(let i=0;i<queue.length;i++){
@@ -631,9 +666,10 @@ async function flushOfflineQueue(){
     }
   }finally{
     isSyncingQueue=false;
+    renderSyncBadge();
   }
 }
-window.addEventListener('online',()=>{flushOfflineQueue().catch(()=>{});});
+window.addEventListener('online',()=>{renderSyncBadge();flushOfflineQueue().catch(()=>{});});
 window.addEventListener('offline',()=>{renderSyncBadge();});
 
 /* ---------- Password Reset ---------- */
@@ -730,6 +766,7 @@ function syncAllViews(){
   if(!isGuest){render();renderMonthlyReport();}
   renderBirthdays();
   applyGuestView();
+  renderSyncBadge();
 }
 
 async function loadData(){
@@ -762,7 +799,7 @@ async function loadData(){
     if(!r.exists()&&isAdmin){
       const old=JSON.parse(localStorage.getItem('servants-v1')||'null');
       people=renumberPeople(Array.isArray(old)&&old.length?old:initialNames.map(name=>({name})));
-      await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
+      await setDoc(doc(db,'settings','roster'),{people,deletedIds:{},updatedAt:Date.now()});
       const oldAtt=JSON.parse(localStorage.getItem('attendance-v1')||'{}');
       for(const[k,v]of Object.entries(oldAtt)){
         const i=k.lastIndexOf('|');
@@ -773,9 +810,16 @@ async function loadData(){
       }
       r=await getDoc(doc(db,'settings','roster'));
     }
-    const rawPeople=r.exists()&&Array.isArray(r.data().people)?r.data().people:initialNames.map(name=>({name}));
+    const rosterData=r.exists()?r.data():{};
+    const remoteDeleted=rosterData?.deletedIds&&typeof rosterData.deletedIds==='object'?rosterData.deletedIds:{};
+    deletedIds={...remoteDeleted,...deletedIds};
+    const rawPeople=Array.isArray(rosterData?.people)?rosterData.people:initialNames.map(name=>({name}));
     const oldToNewCode={};
-    people=rawPeople.map((person,index)=>{
+    const filteredRaw=rawPeople.filter((person,index)=>{
+      const id=ensurePersonId(person,index);
+      return !deletedIds[id];
+    });
+    people=filteredRaw.map((person,index)=>{
       const newCode=String(index+1);
       const prevCode=String(person.code??'').trim();
       if(prevCode)oldToNewCode[prevCode]=newCode;
@@ -825,17 +869,17 @@ async function syncPublicBirthdays(){
 
 async function saveRoster(){
   if(isGuest)return;
-  people=renumberPeople(people);
+  people=renumberPeople(people.filter(p=>!deletedIds[String(p.id||'')]));
   saveOfflineSnapshot();
   if(!navigator.onLine){
-    enqueueOp({type:'save_roster',people});
+    enqueueOp({type:'save_roster',people,deletedIds});
     return;
   }
   try{
-    await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
+    await setDoc(doc(db,'settings','roster'),{people,deletedIds,updatedAt:Date.now()},{merge:true});
     try{await syncPublicBirthdays();}catch(_){}
   }catch(_){
-    enqueueOp({type:'save_roster',people});
+    enqueueOp({type:'save_roster',people,deletedIds});
   }
 }
 
@@ -883,7 +927,34 @@ async function saveInlineName(person,newVal){
   }
 }
 
+function renderUpcomingBirthdays(){
+  const box=$('upcomingBirthdaysBox');
+  if(!box)return;
+  const today=new Date();
+  today.setHours(0,0,0,0);
+  const upcoming=[];
+  for(const p of people){
+    const b=birthdayValue(p.birthday);
+    if(!b)continue;
+    const[m,d]=b.split('-').map(Number);
+    let next=new Date(today.getFullYear(),m-1,d);
+    if(next<today)next=new Date(today.getFullYear()+1,m-1,d);
+    const diffDays=Math.round((next-today)/(1000*60*60*24));
+    if(diffDays>=0&&diffDays<=14){
+      upcoming.push({name:p.name,diffDays,label:`${d} ${months[m-1]}`});
+    }
+  }
+  upcoming.sort((a,b)=>a.diffDays-b.diffDays||a.name.localeCompare(b.name,'ar'));
+  if(!upcoming.length){
+    box.textContent='أعياد ميلاد خلال 14 يومًا: لا يوجد أعياد ميلاد قريبة.';
+    return;
+  }
+  const items=upcoming.map(u=>u.diffDays===0?`<strong>${esc(u.name)}</strong> (اليوم - ${u.label})`:`<strong>${esc(u.name)}</strong> (بعد ${u.diffDays} يوم - ${u.label})`);
+  box.innerHTML=`أعياد ميلاد خلال 14 يومًا: ${items.join(' • ')}`;
+}
+
 function renderBirthdays(){
+  renderUpcomingBirthdays();
   const sortBy=$('bdaySort')?.value||'birthday',selectedMonth=$('bdayMonthFilter')?.value||'',q=($('bdaySearch')?.value||'').trim().toLocaleLowerCase('ar');
   const filtered=people.filter(person=>{
     const birthday=birthdayValue(person.birthday);
@@ -1021,11 +1092,13 @@ function render(){
 
 async function removePerson(person){
   if(isGuest||!canAdd)return;
-  const typed=prompt(`تأكيد إزالة «${person.name}» من الكشف:\nاكتب كلمة (تمام) للمتابعة، وسيتم إعادة ترقيم باقي الخدام تلقائيًا.`);
+  const typed=prompt(`تأكيد إزالة «${person.name}» من الكشف:\nاكتب كلمة (تمام) للمتابعة، وسيتم إعادة ترقيم باقي الخدام تلقائيًا ومنع رجوعه من أجهزة أخرى.`);
   if(typed===null)return;
   if(!isTamamConfirmation(typed)){message('تم إلغاء الإزالة؛ يجب كتابة كلمة «تمام» للتأكيد.',true,'app');return;}
-  const oldPeople=people.map(x=>({...x})),oldAttendance=JSON.parse(JSON.stringify(attendance));
+  const oldPeople=people.map(x=>({...x})),oldAttendance=JSON.parse(JSON.stringify(attendance)),oldDeleted={...deletedIds};
   const removedIndex=people.findIndex(p=>p.code===person.code);if(removedIndex<0)return;
+  const removedId=ensurePersonId(person,removedIndex);
+  deletedIds[removedId]=Date.now();
   const remaining=people.filter((_,idx)=>idx!==removedIndex),oldToNewCode={};
   remaining.forEach((p,idx)=>{oldToNewCode[String(p.code)]=String(idx+1);});
   people=renumberPeople(remaining);
@@ -1036,7 +1109,7 @@ async function removePerson(person){
     await saveRoster();
     await saveAllSessions();
     message(navigator.onLine?`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`:`تمت إزالة «${person.name}» أوفلاين وستُزامن تلقائيًا.`,false,'app');
-  }catch(e){people=oldPeople;attendance=oldAttendance;syncAllViews();message(err(e),true,'app');}
+  }catch(e){people=oldPeople;attendance=oldAttendance;deletedIds=oldDeleted;syncAllViews();message(err(e),true,'app');}
 }
 
 function sortByMetric(list,sortMode,getScore){
@@ -1292,6 +1365,9 @@ $('requestAccessBtn').onclick=async()=>{
 
 $('guestBtn').onclick=async()=>{busy(true);try{await signInAnonymously(auth);}catch(x){message(err(x),true,'auth');}finally{busy(false);}};
 $('topLogoutBtn').onclick=async()=>{try{await signOut(auth);}catch(x){message(err(x),true,'app');}};
+$('customMeeting').oninput=()=>{
+  try{localStorage.setItem(CUSTOM_MEETING_KEY,$('customMeeting').value);}catch(_){}
+};
 $('meeting').onchange=()=>{
   const isOther=$('meeting').value==='other';
   $('customMeetingField').classList.toggle('hidden',!isOther);
@@ -1304,6 +1380,11 @@ $('date').onchange=()=>{
   if(currentUser&&!isGuest){loadData().catch(()=>{});}
 };
 $('loadBtn').onclick=async()=>{if(isGuest)return;if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ.',true,'app');return;}try{await loadData();message(`تم عرض كشف «${type()}» بتاريخ ${$('date').value}.`,false,'app');}catch(e){message(err(e),true,'app');}};
+$('syncNowBtn').onclick=async()=>{
+  if(isGuest||!currentUser||!navigator.onLine)return;
+  await flushOfflineQueue();
+  await loadData();
+};
 
 $('addForm').onsubmit=async e=>{
   e.preventDefault();if(isGuest||!canAdd)return;
