@@ -132,7 +132,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="top-bar">
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
-        <h1>حضور الخدام <span class="ver-badge">v2.9.3</span></h1>
+        <h1>حضور الخدام <span class="ver-badge">v2.9.4</span></h1>
       </div>
       <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
     </div>
@@ -363,7 +363,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
 import{getAuth,signInWithEmailAndPassword,signInAnonymously,signOut,onAuthStateChanged,sendPasswordResetEmail}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
-import{getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
+import{getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,deleteField,onSnapshot}from'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 
 const firebaseConfig={apiKey:'AIzaSyB5jJDkAywfrqDdJTANqdiE5aSgVaZTq1A',authDomain:'unique-attendance.firebaseapp.com',projectId:'unique-attendance',storageBucket:'unique-attendance.firebasestorage.app',messagingSenderId:'233925150534',appId:'1:233925150534:web:d21592c829e09fffba4747',measurementId:'G-W63JQ3XS1J'};
 const ADMIN_EMAIL='andrewmaher434@gmail.com',EXTRA_EDITORS=['remonda.rauof.aziz@gmail.com'],months=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'],initialNames=['يوستينا عماد','كريستين سعيد','ميراندا','نيفين جورج','يوستينا ظريف','ليديا مدحت','نرمين مجدي 1','نرمين ابراهيم','ميرنا جميل','كيرلس يسي','منى وجدي','ماريان برسوم','ريموندا رووف','مارينا فايز','هالة فواد','دينا جمال','شيرين وصفي','نرمين مجدي 2','كيرلس رفعت','هاني نصيف','ماري','ميريام فيكتور','فيرنا','روشان سمعان','أندرو ماهر','سماح','ماري توني','مارينا بنيامين','مريم سدراك','تريزه سمير'];
@@ -558,15 +558,23 @@ async function applyOpToFirestore(op){
     const date=op.sessionKey.slice(sep+1);
     const ref=doc(db,'attendance',sid(name,date));
     const snap=await getDoc(ref);
-    const currentRecords=snap.exists()&&snap.data()?.records?{...snap.data().records}:{};
+    const currentRecords=snap.exists()&&snap.data()?.records?snap.data().records:{};
     const existing=currentRecords[op.code];
     if(existing?.updatedAt&&existing.updatedAt>op.updatedAt)return;
     if(op.present){
-      currentRecords[op.code]={time:op.time,updatedAt:op.updatedAt,by:op.by};
+      await setDoc(ref,{
+        name,
+        date,
+        updatedAt:Date.now(),
+        records:{[op.code]:{time:op.time,updatedAt:op.updatedAt,by:op.by}}
+      },{merge:true});
     }else{
-      delete currentRecords[op.code];
+      if(!snap.exists())return;
+      await updateDoc(ref,{
+        [`records.${op.code}`]:deleteField(),
+        updatedAt:Date.now()
+      });
     }
-    await setDoc(ref,{name,date,records:currentRecords,updatedAt:Date.now()},{merge:true});
     return;
   }
   if(op.type==='save_roster'){
@@ -618,7 +626,7 @@ async function flushOfflineQueue(){
     }
     writeQueue(remaining);
     if(!remaining.length){
-      await loadData();
+      saveOfflineSnapshot();
       message('تمت مزامنة جميع التعديلات المحفوظة أوفلاين بنجاح.',false,'app');
     }
   }finally{
@@ -777,12 +785,27 @@ async function loadData(){
       const updatedAt=Number(person.updatedAt)||0;
       return birthday?{id,name:person.name,code:newCode,birthday,updatedAt}:{id,name:person.name,code:newCode,updatedAt};
     });
-    attendance={};
+    const remoteAttendance={};
     const all=await getDocs(collection(db,'attendance'));
     all.forEach(s=>{
       const d=s.data();
-      attendance[`${d.name}|${d.date}`]=remapAttendanceRecords(d.records,oldToNewCode);
+      remoteAttendance[`${d.name}|${d.date}`]=remapAttendanceRecords(d.records,oldToNewCode);
     });
+    const pendingOps=readQueue().filter(q=>q.type==='toggle_attendance');
+    if(pendingOps.length){
+      const merged={...remoteAttendance};
+      for(const op of pendingOps){
+        merged[op.sessionKey]??={};
+        if(op.present){
+          merged[op.sessionKey][op.code]={time:op.time,updatedAt:op.updatedAt,by:op.by};
+        }else{
+          delete merged[op.sessionKey][op.code];
+        }
+      }
+      attendance=merged;
+    }else{
+      attendance=remoteAttendance;
+    }
     saveOfflineSnapshot();
   }catch(_){
     const loaded=loadOfflineSnapshot();
@@ -831,7 +854,7 @@ async function saveAllSessions(){
       continue;
     }
     try{
-      await setDoc(doc(db,'attendance',sid(name,date)),{name,date,records:records||{},updatedAt:Date.now()},{merge:true});
+      await setDoc(doc(db,'attendance',sid(name,date)),{name,date,records:records||{},updatedAt:Date.now()});
     }catch(_){
       for(const[code,rec]of Object.entries(records||{})){
         enqueueOp({type:'toggle_attendance',sessionKey:k,code,present:true,time:rec?.time||''});
@@ -1094,7 +1117,7 @@ async function toggle(code){
   render();
   saveOfflineSnapshot();
   enqueueOp({type:'toggle_attendance',sessionKey:k,code,present,time:present?nowTime:''});
-  if(navigator.onLine)message('تم تحديث الحضور وحفظه.',false,'app');
+  if(navigator.onLine)message(present?'تم تسجيل الحضور وحفظه.':'تم إلغاء الحضور وحفظه.',false,'app');
 }
 
 function roleLabel(role){return role==='admin'?'أدمن كامل':role==='editor'?'محرر':'زائر';}
@@ -1355,6 +1378,7 @@ onAuthStateChanged(auth,async user=>{
   syncAllViews();
   if(navigator.onLine&&readQueue().length){
     await flushOfflineQueue();
+    await loadData();
   }else{
     await loadData();
     renderSyncBadge();
