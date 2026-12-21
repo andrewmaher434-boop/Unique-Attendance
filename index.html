@@ -33,6 +33,9 @@ button:hover{background:#194b3a}
 button:disabled{opacity:.55;cursor:not-allowed}
 .secondary{background:#edf4ef!important;color:#194b3a!important;border:1px solid #d5e4d9!important}
 .danger{background:#fff0ee!important;color:#a33d31!important;border:1px solid #f1d0cb!important}
+.link-btn{background:none!important;border:0!important;padding:0!important;color:#24634e!important;font-weight:700;font-size:14px;cursor:pointer;text-decoration:underline}
+.link-btn:hover{color:#173b32!important}
+.link-btn:disabled{opacity:.55;cursor:not-allowed}
 .remove-btn{margin-inline-start:10px}
 .summary{display:flex;gap:10px;flex-wrap:wrap}
 .pill{padding:10px 14px;background:#edf5ef;border-radius:12px;color:#285642;font-weight:700}
@@ -149,6 +152,9 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="field"><label for="password">كلمة المرور</label><input id="password" type="password" autocomplete="current-password"></div>
     <button id="loginBtn" type="submit">دخول</button>
     <button id="requestAccessBtn" class="secondary" type="button">إرسال طلب انضمام</button>
+    <div style="width:100%;margin-top:4px">
+      <button id="resetPasswordBtn" class="link-btn" type="button">نسيت كلمة المرور / إرسال رابط تعيين</button>
+    </div>
   </form>
   <button id="guestBtn" type="button" style="margin-top:12px">دخول زائر (أعياد الميلاد فقط)</button>
   <div id="authMessage" class="msg" role="status">سجّل دخولك بالبريد وكلمة المرور، أو اضغط «دخول زائر (أعياد الميلاد فقط)»، أو اكتب اسمك وبريدك واضغط «إرسال طلب انضمام».</div>
@@ -370,6 +376,7 @@ let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,p
 let lastReportRows=[],lastReportPeriod='';
 let lastStatsRows=[];
 let adminDetailsTouched=false;
+let resetCooldownTimer=null;
 
 $('date').value=new Date().toLocaleDateString('en-CA');
 const now=new Date();
@@ -469,26 +476,50 @@ function downloadCsv(filename,rows){
   a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+function startResetCooldown(seconds=60){
+  clearInterval(resetCooldownTimer);
+  const btn=$('resetPasswordBtn');
+  if(!btn)return;
+  let remaining=seconds;
+  const baseText='نسيت كلمة المرور / إرسال رابط تعيين';
+  btn.disabled=true;
+  btn.textContent=`${baseText} (${remaining}s)`;
+
+  resetCooldownTimer=setInterval(()=>{
+    remaining-=1;
+    if(remaining<=0){
+      clearInterval(resetCooldownTimer);
+      resetCooldownTimer=null;
+      btn.disabled=false;
+      btn.textContent=baseText;
+    }else{
+      btn.textContent=`${baseText} (${remaining}s)`;
+    }
+  },1000);
+}
+
 async function sendResetLink(email,btn=null){
   const cleanEmail=normalizeEmail(email);
   if(!isValidEmail(cleanEmail)){
     const msg='البريد الإلكتروني غير صالح لإرسال رابط الباسورد.';
     message(msg,true);
     alert(msg);
-    return;
+    return false;
   }
   const prevText=btn?btn.textContent:'';
   if(btn){btn.disabled=true;btn.textContent='جارٍ الإرسال...';}
   try{
     await sendPasswordResetEmail(auth,cleanEmail);
-    const msg=`تم إرسال رابط تعيين/تغيير كلمة المرور إلى «${cleanEmail}».`;
+    const msg=`تم إرسال رابط تعيين/تغيير كلمة المرور إلى «${cleanEmail}» (راجع Spam أيضًا).`;
     message(msg);
     alert(msg);
+    return true;
   }catch(e){
     console.error('sendPasswordResetEmail error:',e);
     const msg=`${err(e)} (${e?.code||'unknown'})`;
     message(msg,true);
     alert(msg);
+    return false;
   }finally{
     if(btn){btn.disabled=false;btn.textContent=prevText||'تغيير الباسورد';}
   }
@@ -1015,6 +1046,18 @@ $('authForm').onsubmit=async e=>{
   catch(x){message(err(x),true);}
   finally{busy(false);}
 };
+
+$('resetPasswordBtn')?.addEventListener('click',async()=>{
+  const email=normalizeEmail($('email')?.value);
+  if(!isValidEmail(email)){
+    message('اكتب البريد الإلكتروني أولًا لإرسال رابط تعيين/تغيير كلمة المرور.',true);
+    $('email')?.focus();
+    return;
+  }
+  const btn=$('resetPasswordBtn');
+  const sent=await sendResetLink(email,btn);
+  if(sent)startResetCooldown(60);
+});
 
 $('requestAccessBtn').onclick=async()=>{
   const fullName=String($('requesterName')?.value||'').trim();
