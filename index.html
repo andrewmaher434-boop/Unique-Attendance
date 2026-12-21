@@ -132,7 +132,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="top-bar">
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
-        <h1>حضور الخدام <span class="ver-badge">v2.9.2</span></h1>
+        <h1>حضور الخدام <span class="ver-badge">v2.9.3</span></h1>
       </div>
       <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
     </div>
@@ -368,6 +368,9 @@ import{getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,onS
 const firebaseConfig={apiKey:'AIzaSyB5jJDkAywfrqDdJTANqdiE5aSgVaZTq1A',authDomain:'unique-attendance.firebaseapp.com',projectId:'unique-attendance',storageBucket:'unique-attendance.firebasestorage.app',messagingSenderId:'233925150534',appId:'1:233925150534:web:d21592c829e09fffba4747',measurementId:'G-W63JQ3XS1J'};
 const ADMIN_EMAIL='andrewmaher434@gmail.com',EXTRA_EDITORS=['remonda.rauof.aziz@gmail.com'],months=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'],initialNames=['يوستينا عماد','كريستين سعيد','ميراندا','نيفين جورج','يوستينا ظريف','ليديا مدحت','نرمين مجدي 1','نرمين ابراهيم','ميرنا جميل','كيرلس يسي','منى وجدي','ماريان برسوم','ريموندا رووف','مارينا فايز','هالة فواد','دينا جمال','شيرين وصفي','نرمين مجدي 2','كيرلس رفعت','هاني نصيف','ماري','ميريام فيكتور','فيرنا','روشان سمعان','أندرو ماهر','سماح','ماري توني','مارينا بنيامين','مريم سدراك','تريزه سمير'];
 
+const OFFLINE_CACHE_KEY='unique-attendance-cache-v1';
+const OFFLINE_QUEUE_KEY='unique-attendance-queue-v1';
+
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 let currentUser=null,isAdmin=false,canAdd=false,isGuest=false,editingCode=null,people=[],attendance={},unsubscribeUsers=null,unsubscribeEmailRoles=null,unsubscribeAccessRequests=null;
 let lastReportRows=[],lastReportPeriod='';
@@ -375,6 +378,7 @@ let lastStatsRows=[];
 let adminDetailsTouched=false;
 let resetCooldownTimer=null;
 let userOverrodeMeeting=false;
+let isSyncingQueue=false;
 
 $('date').value=new Date().toLocaleDateString('en-CA');
 const now=new Date();
@@ -467,7 +471,7 @@ function err(e){
     'auth/user-not-found':'هذا البريد غير مسجل في Firebase Authentication بعد.',
     'auth/too-many-requests':'تم إرسال طلبات كثيرة جدًا؛ انتظر قليلًا ثم أعد المحاولة.'
   };
-  return m[e.code]||e.message||'حدث خطأ.';
+  return m[e?.code]||e?.message||'حدث خطأ.';
 }
 function esc(v){
   return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -481,6 +485,150 @@ function downloadCsv(filename,rows){
   a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+/* ---------- Offline Cache & Queue (Conflict-aware) ---------- */
+function readQueue(){
+  try{
+    const raw=JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY)||'[]');
+    return Array.isArray(raw)?raw:[];
+  }catch(_){return[];}
+}
+function writeQueue(queue){
+  try{localStorage.setItem(OFFLINE_QUEUE_KEY,JSON.stringify(queue));}catch(_){}
+  renderSyncBadge();
+}
+function saveOfflineSnapshot(){
+  try{
+    localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({
+      people,
+      attendance,
+      savedAt:Date.now()
+    }));
+  }catch(_){}
+}
+function loadOfflineSnapshot(){
+  try{
+    const snap=JSON.parse(localStorage.getItem(OFFLINE_CACHE_KEY)||'null');
+    if(!snap)return false;
+    if(Array.isArray(snap.people)&&snap.people.length)people=renumberPeople(snap.people);
+    if(snap.attendance&&typeof snap.attendance==='object')attendance=snap.attendance;
+    return true;
+  }catch(_){return false;}
+}
+function renderSyncBadge(){
+  if(isGuest||!currentUser)return;
+  const pending=readQueue().length;
+  const online=navigator.onLine;
+  if(pending>0){
+    message(
+      online
+        ?`جارٍ مزامنة ${pending} تعديل محفوظ أوفلاين...`
+        :`وضع أوفلاين: يوجد ${pending} تعديل محفوظ وسيُرفع تلقائيًا عند عودة النت.`,
+      !online,
+      'app'
+    );
+  }
+}
+function enqueueOp(op){
+  const queue=readQueue();
+  const entry={
+    opId:`${Date.now()}_${Math.random().toString(36).slice(2,8)}`,
+    updatedAt:Date.now(),
+    by:normalizeEmail(currentUser?.email||currentUser?.uid||'device'),
+    ...op
+  };
+  if(entry.type==='toggle_attendance'){
+    const filtered=queue.filter(q=>!(q.type==='toggle_attendance'&&q.sessionKey===entry.sessionKey&&q.code===entry.code));
+    filtered.push(entry);
+    writeQueue(filtered);
+  }else if(entry.type==='save_roster'){
+    const filtered=queue.filter(q=>q.type!=='save_roster');
+    filtered.push(entry);
+    writeQueue(filtered);
+  }else{
+    queue.push(entry);
+    writeQueue(queue);
+  }
+  saveOfflineSnapshot();
+  if(navigator.onLine)flushOfflineQueue().catch(()=>{});
+}
+async function applyOpToFirestore(op){
+  if(op.type==='toggle_attendance'){
+    const sep=op.sessionKey.lastIndexOf('|');
+    const name=op.sessionKey.slice(0,sep);
+    const date=op.sessionKey.slice(sep+1);
+    const ref=doc(db,'attendance',sid(name,date));
+    const snap=await getDoc(ref);
+    const currentRecords=snap.exists()&&snap.data()?.records?{...snap.data().records}:{};
+    const existing=currentRecords[op.code];
+    if(existing?.updatedAt&&existing.updatedAt>op.updatedAt)return;
+    if(op.present){
+      currentRecords[op.code]={time:op.time,updatedAt:op.updatedAt,by:op.by};
+    }else{
+      delete currentRecords[op.code];
+    }
+    await setDoc(ref,{name,date,records:currentRecords,updatedAt:Date.now()},{merge:true});
+    return;
+  }
+  if(op.type==='save_roster'){
+    const rosterRef=doc(db,'settings','roster');
+    const snap=await getDoc(rosterRef);
+    const remotePeople=snap.exists()&&Array.isArray(snap.data()?.people)?snap.data().people:[];
+    const byKey=new Map();
+    for(const p of remotePeople){
+      const k=String(p.id||p.name).trim();
+      byKey.set(k,{...p});
+    }
+    for(const p of op.people){
+      const k=String(p.id||p.name).trim();
+      const prev=byKey.get(k);
+      if(!prev||(p.updatedAt||op.updatedAt)>=(prev.updatedAt||0)){
+        byKey.set(k,{...prev,...p,updatedAt:p.updatedAt||op.updatedAt});
+      }
+    }
+    const merged=renumberPeople(Array.from(byKey.values()));
+    await setDoc(rosterRef,{people:merged,updatedAt:Date.now()});
+    for(const p of merged){
+      await setDoc(
+        doc(db,'public_birthdays',p.code),
+        {code:p.code,name:p.name,birthday:birthdayValue(p.birthday)||null,updatedAt:Date.now()},
+        {merge:true}
+      ).catch(()=>{});
+    }
+  }
+}
+async function flushOfflineQueue(){
+  if(isSyncingQueue||isGuest||!currentUser||!navigator.onLine)return;
+  const queue=readQueue();
+  if(!queue.length)return;
+  isSyncingQueue=true;
+  try{
+    const remaining=[];
+    for(let i=0;i<queue.length;i++){
+      const op=queue[i];
+      try{
+        await applyOpToFirestore(op);
+      }catch(e){
+        if(e?.code==='permission-denied'){
+          remaining.push(op);
+        }else{
+          remaining.push(op,...queue.slice(i+1));
+          break;
+        }
+      }
+    }
+    writeQueue(remaining);
+    if(!remaining.length){
+      await loadData();
+      message('تمت مزامنة جميع التعديلات المحفوظة أوفلاين بنجاح.',false,'app');
+    }
+  }finally{
+    isSyncingQueue=false;
+  }
+}
+window.addEventListener('online',()=>{flushOfflineQueue().catch(()=>{});});
+window.addEventListener('offline',()=>{renderSyncBadge();});
+
+/* ---------- Password Reset ---------- */
 function startResetCooldown(seconds=60){
   clearInterval(resetCooldownTimer);
   const btn=$('resetPasswordBtn');
@@ -530,6 +678,7 @@ async function sendResetLink(email,btn=null){
   }
 }
 
+/* ---------- Birthdays & Roster Helpers ---------- */
 function birthdayValue(value){
   if(typeof value!=='string')return'';
   let normalized=value;
@@ -544,11 +693,19 @@ function birthdayValue(value){
 }
 function validBirthday(value){return Boolean(birthdayValue(value))}
 
+function ensurePersonId(person,fallbackIndex=0){
+  if(person&&person.id)return String(person.id);
+  const base=String(person?.name||`srv_${fallbackIndex+1}`).toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g,'_').slice(0,24);
+  return `srv_${base}_${fallbackIndex+1}`;
+}
+
 function renumberPeople(list){
   return list.map((person,index)=>{
     const code=String(index+1);
+    const id=ensurePersonId(person,index);
     const birthday=birthdayValue(person.birthday);
-    return birthday?{name:person.name,code,birthday}:{name:person.name,code};
+    const updatedAt=Number(person.updatedAt)||Date.now();
+    return birthday?{id,name:person.name,code,birthday,updatedAt}:{id,name:person.name,code,updatedAt};
   });
 }
 function remapAttendanceRecords(records,oldToNewCode){
@@ -578,7 +735,7 @@ async function loadData(){
         const code=String(data.code||d.id);
         const name=String(data.name||'');
         const birthday=birthdayValue(data.birthday);
-        if(name)list.push(birthday?{name,code,birthday}:{name,code});
+        if(name)list.push(birthday?{id:`pub_${code}`,name,code,birthday}:{id:`pub_${code}`,name,code});
       });
       list.sort((a,b)=>(Number(a.code)||0)-(Number(b.code)||0));
       if(list.length){
@@ -592,72 +749,94 @@ async function loadData(){
     return;
   }
 
-  let r=await getDoc(doc(db,'settings','roster'));
-  if(!r.exists()&&isAdmin){
-    const old=JSON.parse(localStorage.getItem('servants-v1')||'null');
-    people=renumberPeople(Array.isArray(old)&&old.length?old:initialNames.map(name=>({name})));
-    await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
-    const oldAtt=JSON.parse(localStorage.getItem('attendance-v1')||'{}');
-    for(const[k,v]of Object.entries(oldAtt)){
-      const i=k.lastIndexOf('|');
-      if(i>0){
-        const name=k.slice(0,i),date=k.slice(i+1);
-        await setDoc(doc(db,'attendance',sid(name,date)),{name,date,records:v,updatedAt:Date.now()});
-      }
-    }
-    r=await getDoc(doc(db,'settings','roster'));
-  }
-  const rawPeople=r.exists()&&Array.isArray(r.data().people)?r.data().people:initialNames.map(name=>({name}));
-  const oldToNewCode={};
-  people=rawPeople.map((person,index)=>{
-    const newCode=String(index+1);
-    const prevCode=String(person.code??'').trim();
-    if(prevCode)oldToNewCode[prevCode]=newCode;
-    oldToNewCode[newCode]=newCode;
-    const birthday=birthdayValue(person.birthday);
-    return birthday?{name:person.name,code:newCode,birthday}:{name:person.name,code:newCode};
-  });
-  attendance={};
   try{
+    let r=await getDoc(doc(db,'settings','roster'));
+    if(!r.exists()&&isAdmin){
+      const old=JSON.parse(localStorage.getItem('servants-v1')||'null');
+      people=renumberPeople(Array.isArray(old)&&old.length?old:initialNames.map(name=>({name})));
+      await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
+      const oldAtt=JSON.parse(localStorage.getItem('attendance-v1')||'{}');
+      for(const[k,v]of Object.entries(oldAtt)){
+        const i=k.lastIndexOf('|');
+        if(i>0){
+          const name=k.slice(0,i),date=k.slice(i+1);
+          await setDoc(doc(db,'attendance',sid(name,date)),{name,date,records:v,updatedAt:Date.now()});
+        }
+      }
+      r=await getDoc(doc(db,'settings','roster'));
+    }
+    const rawPeople=r.exists()&&Array.isArray(r.data().people)?r.data().people:initialNames.map(name=>({name}));
+    const oldToNewCode={};
+    people=rawPeople.map((person,index)=>{
+      const newCode=String(index+1);
+      const prevCode=String(person.code??'').trim();
+      if(prevCode)oldToNewCode[prevCode]=newCode;
+      oldToNewCode[newCode]=newCode;
+      const id=ensurePersonId(person,index);
+      const birthday=birthdayValue(person.birthday);
+      const updatedAt=Number(person.updatedAt)||0;
+      return birthday?{id,name:person.name,code:newCode,birthday,updatedAt}:{id,name:person.name,code:newCode,updatedAt};
+    });
+    attendance={};
     const all=await getDocs(collection(db,'attendance'));
     all.forEach(s=>{
       const d=s.data();
       attendance[`${d.name}|${d.date}`]=remapAttendanceRecords(d.records,oldToNewCode);
     });
-  }catch(_){}
+    saveOfflineSnapshot();
+  }catch(_){
+    const loaded=loadOfflineSnapshot();
+    if(!loaded)people=renumberPeople(initialNames.map(name=>({name})));
+    renderSyncBadge();
+  }
   syncAllViews();
 }
 
 async function syncPublicBirthdays(){
-  if(isGuest||!canAdd)return;
+  if(isGuest||!canAdd||!navigator.onLine)return;
   for(const p of people){
     const payload={code:p.code,name:p.name,birthday:birthdayValue(p.birthday)||null,updatedAt:Date.now()};
-    await setDoc(doc(db,'public_birthdays',p.code),payload);
+    await setDoc(doc(db,'public_birthdays',p.code),payload,{merge:true});
   }
 }
 
 async function saveRoster(){
   if(isGuest)return;
   people=renumberPeople(people);
-  await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
-  try{await syncPublicBirthdays();}catch(_){}
-}
-
-async function saveSession(){
-  if(isGuest)return;
-  const name=type(),date=$('date').value;
-  if(!name||!date)throw Error('اكتب اسم الخدمة وحدد التاريخ.');
-  await setDoc(doc(db,'attendance',sid(name,date)),{name,date,records:attendance[`${name}|${date}`]||{},updatedAt:Date.now()});
+  saveOfflineSnapshot();
+  if(!navigator.onLine){
+    enqueueOp({type:'save_roster',people});
+    return;
+  }
+  try{
+    await setDoc(doc(db,'settings','roster'),{people,updatedAt:Date.now()});
+    try{await syncPublicBirthdays();}catch(_){}
+  }catch(_){
+    enqueueOp({type:'save_roster',people});
+  }
 }
 
 async function saveAllSessions(){
   if(isGuest)return;
+  saveOfflineSnapshot();
   const entries=Object.entries(attendance);
   for(const[k,records]of entries){
     const sep=k.lastIndexOf('|');
     if(sep<=0)continue;
     const name=k.slice(0,sep),date=k.slice(sep+1);
-    await setDoc(doc(db,'attendance',sid(name,date)),{name,date,records:records||{},updatedAt:Date.now()});
+    if(!navigator.onLine){
+      for(const[code,rec]of Object.entries(records||{})){
+        enqueueOp({type:'toggle_attendance',sessionKey:k,code,present:true,time:rec?.time||''});
+      }
+      continue;
+    }
+    try{
+      await setDoc(doc(db,'attendance',sid(name,date)),{name,date,records:records||{},updatedAt:Date.now()},{merge:true});
+    }catch(_){
+      for(const[code,rec]of Object.entries(records||{})){
+        enqueueOp({type:'toggle_attendance',sessionKey:k,code,present:true,time:rec?.time||''});
+      }
+    }
   }
 }
 
@@ -668,11 +847,12 @@ async function saveInlineName(person,newVal){
   if(trimmed===person.name){editingCode=null;render();return;}
   const oldName=person.name;
   person.name=trimmed;
+  person.updatedAt=Date.now();
   editingCode=null;
   syncAllViews();
   try{
     await saveRoster();
-    message(`تم تحديث الاسم من «${oldName}» إلى «${trimmed}» وتحديثه في باقي التابات.`,false,'app');
+    message(navigator.onLine?`تم تحديث الاسم من «${oldName}» إلى «${trimmed}».`:`تم حفظ الاسم «${trimmed}» أوفلاين وسيُزامن تلقائيًا.`,false,'app');
   }catch(e){
     person.name=oldName;
     syncAllViews();
@@ -719,9 +899,10 @@ async function saveBirthday(code,value){
   if(value&&!validBirthday(value)){$('birthdayMessage').textContent='تاريخ الميلاد غير صحيح.';return;}
   const oldBirthday=person.birthday;
   if(value)person.birthday=value;else delete person.birthday;
+  person.updatedAt=Date.now();
   try{
     await saveRoster();
-    $('birthdayMessage').textContent=`تم حفظ تاريخ ميلاد ${person.name}.`;
+    $('birthdayMessage').textContent=navigator.onLine?`تم حفظ تاريخ ميلاد ${person.name}.`:`تم حفظ تاريخ ميلاد ${person.name} أوفلاين وسيُزامن تلقائيًا.`;
     renderBirthdays();
   }catch(e){
     if(oldBirthday)person.birthday=oldBirthday;else delete person.birthday;
@@ -828,8 +1009,11 @@ async function removePerson(person){
   for(const k of Object.keys(attendance))attendance[k]=remapAttendanceRecords(attendance[k],oldToNewCode);
   if(editingCode===person.code)editingCode=null;
   syncAllViews();
-  try{await saveRoster();await saveAllSessions();message(`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`,false,'app');}
-  catch(e){people=oldPeople;attendance=oldAttendance;syncAllViews();message(err(e),true,'app');}
+  try{
+    await saveRoster();
+    await saveAllSessions();
+    message(navigator.onLine?`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`:`تمت إزالة «${person.name}» أوفلاين وستُزامن تلقائيًا.`,false,'app');
+  }catch(e){people=oldPeople;attendance=oldAttendance;syncAllViews();message(err(e),true,'app');}
 }
 
 function sortByMetric(list,sortMode,getScore){
@@ -903,11 +1087,14 @@ async function toggle(code){
   if(isGuest)return;
   const k=key();if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ أولًا.',true,'app');return;}
   attendance[k]??={};
-  if(attendance[k][code])delete attendance[k][code];
-  else attendance[k][code]={time:new Date().toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit',second:'2-digit'})};
+  const nowTime=new Date().toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const present=!Boolean(attendance[k][code]);
+  if(present)attendance[k][code]={time:nowTime,updatedAt:Date.now()};
+  else delete attendance[k][code];
   render();
-  try{await saveSession();renderMonthlyReport();message('تم تحديث الحضور وحفظه.',false,'app');}
-  catch(e){message(err(e),true,'app');await loadData();}
+  saveOfflineSnapshot();
+  enqueueOp({type:'toggle_attendance',sessionKey:k,code,present,time:present?nowTime:''});
+  if(navigator.onLine)message('تم تحديث الحضور وحفظه.',false,'app');
 }
 
 function roleLabel(role){return role==='admin'?'أدمن كامل':role==='editor'?'محرر':'زائر';}
@@ -1098,8 +1285,13 @@ $('loadBtn').onclick=async()=>{if(isGuest)return;if(!type()||!$('date').value){m
 $('addForm').onsubmit=async e=>{
   e.preventDefault();if(isGuest||!canAdd)return;
   const name=$('newName').value.trim();if(!name)return;
-  const old=people.map(x=>({...x}));people=renumberPeople([...people,{name}]);$('newName').value='';syncAllViews();
-  try{await saveRoster();message(`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`,false,'app');}
+  const old=people.map(x=>({...x}));
+  const newPerson={id:`srv_${Date.now()}_${Math.random().toString(36).slice(2,6)}`,name,updatedAt:Date.now()};
+  people=renumberPeople([...people,newPerson]);$('newName').value='';syncAllViews();
+  try{
+    await saveRoster();
+    message(navigator.onLine?`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`:`تمت إضافة «${name}» أوفلاين وستُزامن تلقائيًا.`,false,'app');
+  }
   catch(x){people=old;syncAllViews();message(err(x),true,'app');}
 };
 
@@ -1158,8 +1350,16 @@ onAuthStateChanged(auth,async user=>{
   canAdd=isAdmin||hasExtra;
   $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
   $('addCard').classList.toggle('hidden',!canAdd);$('adminCard').classList.toggle('hidden',!isAdmin);
-  applyGuestView();syncMobileSections(false);await loadData();
-  if(isAdmin){
+  applyGuestView();syncMobileSections(false);
+  loadOfflineSnapshot();
+  syncAllViews();
+  if(navigator.onLine&&readQueue().length){
+    await flushOfflineQueue();
+  }else{
+    await loadData();
+    renderSyncBadge();
+  }
+  if(isAdmin&&navigator.onLine){
     await renderUsers();
     unsubscribeUsers=onSnapshot(collection(db,'users'),()=>renderUsers());
     unsubscribeEmailRoles=onSnapshot(collection(db,'email_roles'),()=>renderEmailRoles());
