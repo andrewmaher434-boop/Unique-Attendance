@@ -38,7 +38,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .link-btn:disabled{opacity:.55;cursor:not-allowed}
 .remove-btn{margin-inline-start:10px}
 .summary{display:flex;gap:10px;flex-wrap:wrap}
-.pill{padding:10px 14px;background:#edf5ef;border-radius:12px;color:#285642;font-weight:700}
+.pill{padding:9px 13px;background:#edf5ef;border-radius:12px;color:#285642;font-weight:700;font-size:14px}
 .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;margin-bottom:12px}
 .toolbar-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .toolbar input{max-width:260px}
@@ -145,7 +145,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 </header>
 
 <section id="authCard" class="card auth-card">
-  <h2 style="font-size:19px;margin:0 0 12px">الدخول إلى سجل الحضور</h2>
+  <h2 style="font-size:19px;margin:0 0 12px">تسجيل حضور Unique</h2>
   <form id="authForm" class="auth-row">
     <div class="field"><label for="requesterName">الاسم الكامل (مطلوب لطلب الانضمام)</label><input id="requesterName" type="text" maxlength="80" placeholder="مثال: أندرو ماهر"></div>
     <div class="field"><label for="email">البريد الإلكتروني</label><input id="email" type="email" autocomplete="username"></div>
@@ -185,22 +185,19 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     </section>
 
     <section class="card">
-      <div class="summary">
-        <div class="pill">إجمالي الخدام: <span id="total">0</span></div>
-        <div class="pill">الحضور: <span id="presentCount">0</span></div>
-        <div class="pill">المتبقي: <span id="remaining">0</span></div>
-      </div>
-      <div id="appNotice" class="msg hidden" role="status"></div>
-    </section>
-
-    <section class="card">
       <div class="toolbar">
         <h2 style="font-size:20px;margin:0">كشف الحضور</h2>
+        <div class="summary">
+          <div class="pill">إجمالي الخدام: <span id="total">0</span></div>
+          <div class="pill">الحضور: <span id="presentCount">0</span></div>
+          <div class="pill">المتبقي: <span id="remaining">0</span></div>
+        </div>
         <div class="toolbar-tools">
           <input id="search" type="search" placeholder="ابحث بالاسم أو الكود">
           <button class="secondary" id="exportBtn" type="button">تنزيل CSV</button>
         </div>
       </div>
+      <div id="appNotice" class="msg hidden" role="status" style="margin-bottom:12px"></div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>الكود</th><th>الاسم</th><th>الحالة</th><th>وقت التسجيل</th><th>الإجراء</th></tr></thead>
@@ -448,9 +445,11 @@ function applyGuestView(){
 function normalizeEmail(v){return String(v||'').trim().toLowerCase();}
 function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(v));}
 
-function message(text,error=false){
-  const targets=[$('appNotice'),$('authMessage')].filter(Boolean);
-  for(const el of targets){
+function message(text,error=false,scope='both'){
+  const targets=[];
+  if(scope==='auth'||scope==='both')targets.push($('authMessage'));
+  if(scope==='app'||scope==='both')targets.push($('appNotice'));
+  for(const el of targets.filter(Boolean)){
     el.textContent=text;
     el.style.background=error?'#fff0ee':'#edf5ef';
     el.style.color=error?'#a33d31':'#19352e';
@@ -508,7 +507,7 @@ async function sendResetLink(email,btn=null){
   const cleanEmail=normalizeEmail(email);
   if(!isValidEmail(cleanEmail)){
     const msg='البريد الإلكتروني غير صالح لإرسال رابط الباسورد.';
-    message(msg,true);
+    message(msg,true,'auth');
     alert(msg);
     return false;
   }
@@ -517,13 +516,13 @@ async function sendResetLink(email,btn=null){
   try{
     await sendPasswordResetEmail(auth,cleanEmail);
     const msg=`تم إرسال رابط تعيين/تغيير كلمة المرور إلى «${cleanEmail}» (راجع Spam أيضًا).`;
-    message(msg);
+    message(msg,false,'auth');
     alert(msg);
     return true;
   }catch(e){
     console.error('sendPasswordResetEmail error:',e);
     const msg=`${err(e)} (${e?.code||'unknown'})`;
-    message(msg,true);
+    message(msg,true,'auth');
     alert(msg);
     return false;
   }finally{
@@ -665,7 +664,7 @@ async function saveAllSessions(){
 async function saveInlineName(person,newVal){
   if(isGuest||!isAdmin)return;
   const trimmed=String(newVal||'').trim();
-  if(!trimmed){message('لا يمكن ترك الاسم فارغًا.',true);return;}
+  if(!trimmed){message('لا يمكن ترك الاسم فارغًا.',true,'app');return;}
   if(trimmed===person.name){editingCode=null;render();return;}
   const oldName=person.name;
   person.name=trimmed;
@@ -673,11 +672,11 @@ async function saveInlineName(person,newVal){
   syncAllViews();
   try{
     await saveRoster();
-    message(`تم تحديث الاسم من «${oldName}» إلى «${trimmed}» وتحديثه في باقي التابات.`);
+    message(`تم تحديث الاسم من «${oldName}» إلى «${trimmed}» وتحديثه في باقي التابات.`,false,'app');
   }catch(e){
     person.name=oldName;
     syncAllViews();
-    message(err(e),true);
+    message(err(e),true,'app');
   }
 }
 
@@ -813,14 +812,14 @@ function render(){
     $('total').textContent=people.length;$('presentCount').textContent=presentCount;$('remaining').textContent=Math.max(0,people.length-presentCount);
     if(focusInput){setTimeout(()=>{focusInput.focus();focusInput.select();},0);}
     renderStats();
-  }catch(e){message(err(e),true);}
+  }catch(e){message(err(e),true,'app');}
 }
 
 async function removePerson(person){
   if(isGuest||!canAdd)return;
   const typed=prompt(`تأكيد إزالة «${person.name}» من الكشف:\nاكتب كلمة (تمام) للمتابعة، وسيتم إعادة ترقيم باقي الخدام تلقائيًا.`);
   if(typed===null)return;
-  if(!isTamamConfirmation(typed)){message('تم إلغاء الإزالة؛ يجب كتابة كلمة «تمام» للتأكيد.',true);return;}
+  if(!isTamamConfirmation(typed)){message('تم إلغاء الإزالة؛ يجب كتابة كلمة «تمام» للتأكيد.',true,'app');return;}
   const oldPeople=people.map(x=>({...x})),oldAttendance=JSON.parse(JSON.stringify(attendance));
   const removedIndex=people.findIndex(p=>p.code===person.code);if(removedIndex<0)return;
   const remaining=people.filter((_,idx)=>idx!==removedIndex),oldToNewCode={};
@@ -829,8 +828,8 @@ async function removePerson(person){
   for(const k of Object.keys(attendance))attendance[k]=remapAttendanceRecords(attendance[k],oldToNewCode);
   if(editingCode===person.code)editingCode=null;
   syncAllViews();
-  try{await saveRoster();await saveAllSessions();message(`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`);}
-  catch(e){people=oldPeople;attendance=oldAttendance;syncAllViews();message(err(e),true);}
+  try{await saveRoster();await saveAllSessions();message(`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`,false,'app');}
+  catch(e){people=oldPeople;attendance=oldAttendance;syncAllViews();message(err(e),true,'app');}
 }
 
 function sortByMetric(list,sortMode,getScore){
@@ -902,13 +901,13 @@ function renderMonthlyReport(){
 
 async function toggle(code){
   if(isGuest)return;
-  const k=key();if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ أولًا.',true);return;}
+  const k=key();if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ أولًا.',true,'app');return;}
   attendance[k]??={};
   if(attendance[k][code])delete attendance[k][code];
   else attendance[k][code]={time:new Date().toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit',second:'2-digit'})};
   render();
-  try{await saveSession();renderMonthlyReport();message('تم تحديث الحضور وحفظه.');}
-  catch(e){message(err(e),true);await loadData();}
+  try{await saveSession();renderMonthlyReport();message('تم تحديث الحضور وحفظه.',false,'app');}
+  catch(e){message(err(e),true,'app');await loadData();}
 }
 
 function roleLabel(role){return role==='admin'?'أدمن كامل':role==='editor'?'محرر':'زائر';}
@@ -951,18 +950,18 @@ function renderAccessRequests(snap){
         });
         await renderEmailRoles();
         if(resetSent){
-          message(`تم قبول «${label}» ومنحه صلاحية ${roleLabel(chosenRole)}، وإرسال رابط تعيين كلمة المرور لبريده.`);
+          message(`تم قبول «${label}» ومنحه صلاحية ${roleLabel(chosenRole)}، وإرسال رابط تعيين كلمة المرور لبريده.`,false,'app');
         }else{
-          message(`تم قبول «${label}» ومنحه صلاحية ${roleLabel(chosenRole)}، لكن لم يُرسل رابط الباسورد تلقائيًا (تأكد من وجود الحساب في Auth أو اضغط «تغيير الباسورد»).`,true);
+          message(`تم قبول «${label}» ومنحه صلاحية ${roleLabel(chosenRole)}، لكن لم يُرسل رابط الباسورد تلقائيًا (تأكد من وجود الحساب في Auth أو اضغط «تغيير الباسورد»).`,true,'app');
         }
-      }catch(e){message(err(e),true);}
+      }catch(e){message(err(e),true,'app');}
     };
     row.querySelector('[data-deny]').onclick=async()=>{
       if(!isAdmin)return;
       try{
         await updateDoc(doc(db,'access_requests',reqDoc.id),{status:'rejected',reviewedBy:normalizeEmail(currentUser?.email||''),reviewedAt:Date.now()});
-        message(`تم رفض طلب «${label}».`);
-      }catch(e){message(err(e),true);}
+        message(`تم رفض طلب «${label}».`,false,'app');
+      }catch(e){message(err(e),true,'app');}
     };
     box.appendChild(row);
   });
@@ -982,14 +981,14 @@ async function renderEmailRoles(){
       row.innerHTML=`<div><strong>${esc(label)}</strong><span class="role-tag ${role==='admin'?'admin-tag':''}">${esc(roleLabel(role))}</span></div><div class="actions"><select class="req-role-select" data-role-select aria-label="تعديل صلاحية ${esc(email)}"><option value="editor" ${role==='editor'?'selected':''}>محرر (Editor)</option><option value="admin" ${role==='admin'?'selected':''}>أدمن كامل (Admin)</option></select><button type="button" class="secondary" data-save-role>تعديل الصلاحية</button><button type="button" class="secondary" data-reset-pass>تغيير الباسورد</button><button type="button" class="danger" data-remove>سحب الصلاحية</button></div>`;
       row.querySelector('[data-save-role]').onclick=async()=>{
         const nextRole=row.querySelector('[data-role-select]')?.value==='admin'?'admin':'editor';
-        try{await setDoc(doc(db,'email_roles',email),{email,name:name||null,role:nextRole,updatedAt:Date.now()});await renderEmailRoles();message(`تم تعديل صلاحية «${label}» إلى ${roleLabel(nextRole)}.`);}
-        catch(e){message(err(e),true);}
+        try{await setDoc(doc(db,'email_roles',email),{email,name:name||null,role:nextRole,updatedAt:Date.now()});await renderEmailRoles();message(`تم تعديل صلاحية «${label}» إلى ${roleLabel(nextRole)}.`,false,'app');}
+        catch(e){message(err(e),true,'app');}
       };
       const resetBtn=row.querySelector('[data-reset-pass]');
       resetBtn.onclick=()=>sendResetLink(email,resetBtn);
       row.querySelector('[data-remove]').onclick=async()=>{
-        try{await deleteDoc(doc(db,'email_roles',email));await renderEmailRoles();message(`تم سحب الصلاحية من «${label}».`);}
-        catch(e){message(err(e),true);}
+        try{await deleteDoc(doc(db,'email_roles',email));await renderEmailRoles();message(`تم سحب الصلاحية من «${label}».`,false,'app');}
+        catch(e){message(err(e),true,'app');}
       };
       box.appendChild(row);
     });
@@ -1017,15 +1016,15 @@ async function renderUsers(){
           if(editor)await deleteDoc(doc(db,'email_roles',email)).catch(()=>{});
           else await setDoc(doc(db,'email_roles',email),{email,name:name||null,role:'editor',updatedAt:Date.now()});
           await renderUsers();
-          message(editor?`تم سحب صلاحية التحرير من «${label}».`:`تم منح صلاحية التحرير لـ «${label}».`);
-        }catch(e){message(err(e),true);}
+          message(editor?`تم سحب صلاحية التحرير من «${label}».`:`تم منح صلاحية التحرير لـ «${label}».`,false,'app');
+        }catch(e){message(err(e),true,'app');}
       };
       const resetBtn=row.querySelector('[data-reset-pass]');
       resetBtn.onclick=()=>sendResetLink(email,resetBtn);
       row.querySelector('[data-delete]').onclick=async()=>{
         if(!confirm(`إزالة «${label}» من قائمة الحسابات؟`))return;
-        try{await deleteDoc(doc(db,'users',d.id));await renderUsers();message(`تمت إزالة «${label}» من قائمة الحسابات.`);}
-        catch(e){message(err(e),true);}
+        try{await deleteDoc(doc(db,'users',d.id));await renderUsers();message(`تمت إزالة «${label}» من قائمة الحسابات.`,false,'app');}
+        catch(e){message(err(e),true,'app');}
       };
       $('userList').appendChild(row);
     });
@@ -1036,27 +1035,27 @@ $('roleAssignForm').onsubmit=async e=>{
   e.preventDefault();
   if(!isAdmin)return;
   const email=normalizeEmail($('roleEmailInput').value),role=$('roleSelect').value==='admin'?'admin':'editor';
-  if(!isValidEmail(email)){message('أدخل بريدًا إلكترونيًا صحيحًا.',true);return;}
-  if(email===normalizeEmail(ADMIN_EMAIL)){message('هذا الحساب هو الأدمن الأساسي بالفعل.',true);return;}
-  try{await setDoc(doc(db,'email_roles',email),{email,role,updatedAt:Date.now()});$('roleEmailInput').value='';await renderEmailRoles();message(`تم حفظ صلاحية «${roleLabel(role)}» للبريد ${email}.`);}
-  catch(x){message(err(x),true);}
+  if(!isValidEmail(email)){message('أدخل بريدًا إلكترونيًا صحيحًا.',true,'app');return;}
+  if(email===normalizeEmail(ADMIN_EMAIL)){message('هذا الحساب هو الأدمن الأساسي بالفعل.',true,'app');return;}
+  try{await setDoc(doc(db,'email_roles',email),{email,role,updatedAt:Date.now()});$('roleEmailInput').value='';await renderEmailRoles();message(`تم حفظ صلاحية «${roleLabel(role)}» للبريد ${email}.`,false,'app');}
+  catch(x){message(err(x),true,'app');}
 };
 
 function busy(v){$('loginBtn').disabled=v;$('requestAccessBtn').disabled=v;$('guestBtn').disabled=v;}
 
 $('authForm').onsubmit=async e=>{
   e.preventDefault();
-  if(!$('email').value.trim()||!$('password').value){message('أدخل البريد الإلكتروني وكلمة المرور.',true);return;}
+  if(!$('email').value.trim()||!$('password').value){message('أدخل البريد الإلكتروني وكلمة المرور.',true,'auth');return;}
   busy(true);
   try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);}
-  catch(x){message(err(x),true);}
+  catch(x){message(err(x),true,'auth');}
   finally{busy(false);}
 };
 
 $('resetPasswordBtn')?.addEventListener('click',async()=>{
   const email=normalizeEmail($('email')?.value);
   if(!isValidEmail(email)){
-    message('اكتب البريد الإلكتروني أولًا لإرسال رابط تعيين/تغيير كلمة المرور.',true);
+    message('اكتب البريد الإلكتروني أولًا لإرسال رابط تعيين/تغيير كلمة المرور.',true,'auth');
     $('email')?.focus();
     return;
   }
@@ -1068,21 +1067,21 @@ $('resetPasswordBtn')?.addEventListener('click',async()=>{
 $('requestAccessBtn').onclick=async()=>{
   const fullName=String($('requesterName')?.value||'').trim();
   const email=normalizeEmail($('email').value);
-  if(fullName.length<3){message('اكتب الاسم الكامل (3 أحرف على الأقل) قبل إرسال الطلب.',true);$('requesterName')?.focus();return;}
-  if(!isValidEmail(email)){message('اكتب بريدًا إلكترونيًا صحيحًا أولًا لإرسال طلب الانضمام.',true);$('email')?.focus();return;}
+  if(fullName.length<3){message('اكتب الاسم الكامل (3 أحرف على الأقل) قبل إرسال الطلب.',true,'auth');$('requesterName')?.focus();return;}
+  if(!isValidEmail(email)){message('اكتب بريدًا إلكترونيًا صحيحًا أولًا لإرسال طلب الانضمام.',true,'auth');$('email')?.focus();return;}
   busy(true);
   try{
     if(!auth.currentUser){await signInAnonymously(auth);}
     const uid=auth.currentUser?.uid||'anon';
     const docId=`${email.replace(/[^a-z0-9._-]/g,'_')}_${uid.slice(0,8)}`;
     await setDoc(doc(db,'access_requests',docId),{name:fullName,email,role:'editor',status:'pending',uid,createdAt:Date.now()});
-    message('تم إرسال طلب الانضمام بالاسم والبريد؛ انتظر موافقة الأدمن.');
-  }catch(x){message(err(x),true);}
+    message('تم إرسال طلب الانضمام بالاسم والبريد؛ انتظر موافقة الأدمن.',false,'auth');
+  }catch(x){message(err(x),true,'auth');}
   finally{busy(false);}
 };
 
-$('guestBtn').onclick=async()=>{busy(true);try{await signInAnonymously(auth);}catch(x){message(err(x),true);}finally{busy(false);}};
-$('topLogoutBtn').onclick=async()=>{try{await signOut(auth);}catch(x){message(err(x),true);}};
+$('guestBtn').onclick=async()=>{busy(true);try{await signInAnonymously(auth);}catch(x){message(err(x),true,'auth');}finally{busy(false);}};
+$('topLogoutBtn').onclick=async()=>{try{await signOut(auth);}catch(x){message(err(x),true,'app');}};
 $('meeting').onchange=()=>{
   const isOther=$('meeting').value==='other';
   $('customMeetingField').classList.toggle('hidden',!isOther);
@@ -1094,14 +1093,14 @@ $('date').onchange=()=>{
   applyDefaultMeetingByDay($('date').value);
   if(currentUser&&!isGuest){loadData().catch(()=>{});}
 };
-$('loadBtn').onclick=async()=>{if(isGuest)return;if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ.',true);return;}try{await loadData();message(`تم عرض كشف «${type()}» بتاريخ ${$('date').value}.`);}catch(e){message(err(e),true);}};
+$('loadBtn').onclick=async()=>{if(isGuest)return;if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ.',true,'app');return;}try{await loadData();message(`تم عرض كشف «${type()}» بتاريخ ${$('date').value}.`,false,'app');}catch(e){message(err(e),true,'app');}};
 
 $('addForm').onsubmit=async e=>{
   e.preventDefault();if(isGuest||!canAdd)return;
   const name=$('newName').value.trim();if(!name)return;
   const old=people.map(x=>({...x}));people=renumberPeople([...people,{name}]);$('newName').value='';syncAllViews();
-  try{await saveRoster();message(`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`);}
-  catch(x){people=old;syncAllViews();message(err(x),true);}
+  try{await saveRoster();message(`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`,false,'app');}
+  catch(x){people=old;syncAllViews();message(err(x),true,'app');}
 };
 
 $('search').oninput=render;$('statsSearch').oninput=renderStats;$('statsSort').onchange=renderStats;
@@ -1141,9 +1140,10 @@ onAuthStateChanged(auth,async user=>{
     isAdmin=canAdd=isGuest=false;
     $('authCard').classList.remove('hidden');$('app').classList.add('hidden');$('tabs').classList.add('hidden');
     $('addCard').classList.add('hidden');$('adminCard').classList.add('hidden');$('topLogoutBtn').classList.add('hidden');
-    message('سجّل دخولك بالبريد وكلمة المرور، أو اضغط «دخول زائر (أعياد الميلاد فقط)»، أو اكتب اسمك وبريدك واضغط «إرسال طلب انضمام».');
+    message('سجّل دخولك بالبريد وكلمة المرور، أو اضغط «دخول زائر (أعياد الميلاد فقط)»، أو اكتب اسمك وبريدك واضغط «إرسال طلب انضمام».',false,'auth');
     return;
   }
+  message('',false,'app');
   isGuest=user.isAnonymous;
   if(isGuest){
     isAdmin=false;canAdd=false;
