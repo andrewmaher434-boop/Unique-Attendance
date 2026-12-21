@@ -145,7 +145,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
 </header>
 
 <section id="authCard" class="card auth-card">
-  <h2 style="font-size:19px;margin:0 0 12px">ادخل يلي</h2>
+  <h2 style="font-size:19px;margin:0 0 12px">الدخول إلى سجل الحضور</h2>
   <form id="authForm" class="auth-row">
     <div class="field"><label for="requesterName">الاسم الكامل (مطلوب لطلب الانضمام)</label><input id="requesterName" type="text" maxlength="80" placeholder="مثال: أندرو ماهر"></div>
     <div class="field"><label for="email">البريد الإلكتروني</label><input id="email" type="email" autocomplete="username"></div>
@@ -377,15 +377,21 @@ let lastReportRows=[],lastReportPeriod='';
 let lastStatsRows=[];
 let adminDetailsTouched=false;
 let resetCooldownTimer=null;
+let userOverrodeMeeting=false;
 
 $('date').value=new Date().toLocaleDateString('en-CA');
 const now=new Date();
-function applyDefaultMeetingByDay(){
-  const day=new Date().getDay();
-  if(day===2)$('meeting').value='اجتماع الثلاثاء';
-  else if(day===5)$('meeting').value='خدمة الجمعة';
+function applyDefaultMeetingByDay(dateStr=$('date')?.value){
+  if(!$('meeting')||userOverrodeMeeting)return;
+  if($('meeting').value==='other')return;
+  const parts=String(dateStr||'').split('-').map(Number);
+  if(parts.length!==3||parts.some(Number.isNaN))return;
+  const[year,month,day]=parts;
+  const dayOfWeek=new Date(year,month-1,day).getDay();
+  if(dayOfWeek===2)$('meeting').value='اجتماع الثلاثاء';
+  else if(dayOfWeek===5)$('meeting').value='خدمة الجمعة';
 }
-applyDefaultMeetingByDay();
+applyDefaultMeetingByDay($('date').value);
 $('reportYear').value=now.getFullYear();
 months.forEach((m,i)=>{
   const a=document.createElement('option'),b=document.createElement('option');
@@ -1077,7 +1083,17 @@ $('requestAccessBtn').onclick=async()=>{
 
 $('guestBtn').onclick=async()=>{busy(true);try{await signInAnonymously(auth);}catch(x){message(err(x),true);}finally{busy(false);}};
 $('topLogoutBtn').onclick=async()=>{try{await signOut(auth);}catch(x){message(err(x),true);}};
-$('meeting').onchange=()=>$('customMeetingField').classList.toggle('hidden',$('meeting').value!=='other');
+$('meeting').onchange=()=>{
+  const isOther=$('meeting').value==='other';
+  $('customMeetingField').classList.toggle('hidden',!isOther);
+  userOverrodeMeeting=true;
+  if(!isOther&&currentUser&&!isGuest){loadData().catch(()=>{});}
+};
+$('date').onchange=()=>{
+  userOverrodeMeeting=false;
+  applyDefaultMeetingByDay($('date').value);
+  if(currentUser&&!isGuest){loadData().catch(()=>{});}
+};
 $('loadBtn').onclick=async()=>{if(isGuest)return;if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ.',true);return;}try{await loadData();message(`تم عرض كشف «${type()}» بتاريخ ${$('date').value}.`);}catch(e){message(err(e),true);}};
 
 $('addForm').onsubmit=async e=>{
