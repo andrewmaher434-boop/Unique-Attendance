@@ -26,8 +26,7 @@ function ensureRadarStyles() {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      margin-top: 10px;
-      padding: 6px 12px;
+      padding: 5px 11px;
       border-radius: 999px;
       background: #eef5f1;
       border: 1px solid #c9ddd2;
@@ -84,24 +83,28 @@ function formatLine(template, name) {
 }
 
 function resolveCurrentActorName() {
-  const domActor = document.querySelector("#current-user-name, [data-recorder-name]")?.textContent?.trim();
-  if (domActor) return domActor;
+  const nameEl = document.querySelector("#current-user-name, [data-recorder-name]");
+  if (nameEl && !nameEl.classList.contains("hidden")) {
+    const domActor = (nameEl.textContent || "").trim();
+    if (domActor) return domActor;
+  }
 
-  const stored =
+  const stored = (
     sessionStorage.getItem("radar_actor_name") ||
-    localStorage.getItem("radar_actor_name") ||
     sessionStorage.getItem("user_name") ||
-    "";
-  if (stored.trim()) return stored.trim();
+    ""
+  ).trim();
+  if (stored) return stored;
 
-  const email = (sessionStorage.getItem("user_email") || localStorage.getItem("user_email") || "").trim();
+  const email = (sessionStorage.getItem("user_email") || "").trim();
   if (email.includes("@")) return email.split("@")[0];
 
-  return "مسؤول الكشف";
+  return "";
 }
 
 let cheerTimer = null;
 function showRadarCheer(message, durationMs = 3400) {
+  if (!message) return;
   ensureRadarStyles();
   let banner = document.getElementById("radar-cheer-banner");
   if (!banner) {
@@ -118,16 +121,30 @@ function showRadarCheer(message, durationMs = 3400) {
   cheerTimer = setTimeout(() => banner.classList.remove("show"), durationMs);
 }
 
+function removeRadarActorBadge() {
+  document.getElementById("radar-actor-chip")?.remove();
+}
+
 function mountRadarActorBadge(actorName) {
-  const header = document.querySelector(".header");
+  const slot = document.querySelector("#radarActorSlot");
+  const header =
+    slot ||
+    document.querySelector(".top .wrap .top-head") ||
+    document.querySelector(".header");
+
+  if (!actorName) {
+    removeRadarActorBadge();
+    return;
+  }
   if (!header) return;
+
+  ensureRadarStyles();
 
   let chip = document.getElementById("radar-actor-chip");
   if (!chip) {
     chip = document.createElement("div");
     chip.id = "radar-actor-chip";
-    chip.className = "radar-actor-chip";
-    chip.classList.add("no-print");
+    chip.className = "radar-actor-chip no-print";
 
     const nameSpan = document.createElement("span");
     nameSpan.className = "radar-actor-name";
@@ -143,8 +160,22 @@ function mountRadarActorBadge(actorName) {
   chip.querySelector(".radar-actor-name").textContent = actorName;
 }
 
-function trackRecordingCheers(actorName) {
-  let recordedCount = 0;
+let recordedCount = 0;
+let lastGreetedActor = "";
+
+function registerRecordingAction(actorName) {
+  if (!actorName) return;
+  recordedCount += 1;
+  if (recordedCount % 10 === 0) {
+    showRadarCheer(formatLine(pickRandom(RADAR_MILESTONES), actorName));
+  } else if (recordedCount === 1 || recordedCount % 5 === 0) {
+    showRadarCheer(formatLine(pickRandom(RADAR_CHEERS), actorName));
+  }
+}
+
+function setupRecordingCheers() {
+  if (document.body.dataset.radarCheersBound === "1") return;
+  document.body.dataset.radarCheersBound = "1";
 
   document.addEventListener("change", (event) => {
     const target = event.target;
@@ -152,29 +183,61 @@ function trackRecordingCheers(actorName) {
     if (!target.classList.contains("status-select") && !target.classList.contains("attendance-select")) return;
     if (!target.value) return;
 
-    recordedCount += 1;
-    if (recordedCount % 10 === 0) {
-      showRadarCheer(formatLine(pickRandom(RADAR_MILESTONES), actorName));
-    } else if (recordedCount === 1 || recordedCount % 5 === 0) {
-      showRadarCheer(formatLine(pickRandom(RADAR_CHEERS), actorName));
-    }
+    const actorName = resolveCurrentActorName();
+    registerRecordingAction(actorName);
   });
 
   document.addEventListener("click", (event) => {
-    const btn = event.target instanceof Element ? event.target.closest("[data-close-attendance], #close-attendance-btn") : null;
-    if (!btn) return;
-    showRadarCheer(formatLine(pickRandom(RADAR_CLOSE_MESSAGES), actorName), 4200);
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+
+    const closeBtn = target.closest("[data-close-attendance], #close-attendance-btn");
+    if (closeBtn) {
+      const actorName = resolveCurrentActorName();
+      if (actorName) {
+        showRadarCheer(formatLine(pickRandom(RADAR_CLOSE_MESSAGES), actorName), 4200);
+      }
+      return;
+    }
+
+    const rowBtn = target.closest("#rows button");
+    if (!rowBtn) return;
+    const label = (rowBtn.textContent || "").trim();
+    if (label === "تسجيل حضور") {
+      const actorName = resolveCurrentActorName();
+      registerRecordingAction(actorName);
+    }
   });
 }
 
-function initServantRadar() {
+function refreshRadarActor(shouldGreet = false) {
   const actorName = resolveCurrentActorName();
   mountRadarActorBadge(actorName);
-  trackRecordingCheers(actorName);
 
-  if (sessionStorage.getItem("radar-greeted") !== "1") {
+  if (!actorName) {
+    lastGreetedActor = "";
+    return;
+  }
+
+  if (shouldGreet && lastGreetedActor !== actorName && sessionStorage.getItem("radar-greeted") !== "1") {
+    lastGreetedActor = actorName;
     sessionStorage.setItem("radar-greeted", "1");
     showRadarCheer(formatLine(pickRandom(RADAR_CHEERS), actorName), 3800);
+  }
+}
+
+function initServantRadar() {
+  setupRecordingCheers();
+  refreshRadarActor(true);
+
+  window.addEventListener("radar:actor-changed", () => {
+    refreshRadarActor(true);
+  });
+
+  const nameEl = document.querySelector("#current-user-name");
+  if (nameEl) {
+    const observer = new MutationObserver(() => refreshRadarActor(true));
+    observer.observe(nameEl, { childList: true, characterData: true, subtree: true, attributes: true });
   }
 }
 
