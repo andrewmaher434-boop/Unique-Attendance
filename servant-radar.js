@@ -2,8 +2,15 @@ const RADAR_PROFILES = {
   "minalovemirna67@gmail.com": { name: "ميرنا", badge: "رادار الخدمة" },
   "youstinazarif23@gmail.com": { name: "يوستينا", badge: "رادار الخدمة" },
   "remonda.rauof.aziz@gmail.com": { name: "ريموندا", badge: "رئيسة جمهورية الخدمة" },
-  "andrew.maher@evapharma.com": { name: "أندرو", badge: "أدمن الكواليس" }
+  "andrew.maher@evapharma.com": { name: "أندرو", badge: "أدمن الكواليس" },
+  "andrewmaher434@gmail.com": { name: "أندرو", badge: "أدمن الكواليس" }
 };
+
+const RADAR_GREETINGS = [
+  "أهلاً يا {name}.. الرادار جاهز والكشف تحت المراقبة.",
+  "نورت الخدمة يا {name}، يلا نبدأ رصد بهدوء.",
+  "الرادار فتح عينه يا {name}.. أي اسم هيتسجل في لحظته."
+];
 
 const RADAR_CHEERS = [
   "عاش يا {name}.. الرادار لقط الكشف وبدأ الرصد.",
@@ -24,6 +31,11 @@ const RADAR_MILESTONES = [
   "نص الكشف اتسجل يا {name}.. نفس قهوة وكمّل.",
   "قربنا نقفل الرصد يا {name}.. أحلى إنجاز بدون أي استعجال.",
   "يا سلام يا {name}، الكشف بقى واضح واللي غاب ليه عذره."
+];
+
+const RADAR_UNDO_MESSAGES = [
+  "رجّعناها تاني يا {name}.. ولا يهمك، التعديل اتسجل.",
+  "تم إلغاء الحضور يا {name}، الكشف اتحدث في ثانية."
 ];
 
 const RADAR_CLOSE_MESSAGES = [
@@ -67,25 +79,31 @@ function ensureRadarStyles() {
     }
     .radar-cheer-banner {
       position: fixed;
-      top: 18px;
-      inset-inline-start: 18px;
+      top: 50%;
+      left: 50%;
       z-index: 9999;
-      max-width: min(92vw, 390px);
-      padding: 12px 16px;
-      border-radius: 14px;
+      width: min(92vw, 620px);
+      padding: 22px 28px;
+      border-radius: 18px;
       background: #194b3a;
       color: #f6f7f3;
-      font-size: 14px;
+      font-size: clamp(20px, 3.2vw, 30px);
+      font-weight: 800;
+      text-align: center;
       line-height: 1.5;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
       opacity: 0;
-      transform: translateY(-10px);
+      transform: translate(-50%, -42%);
       transition: opacity 0.25s ease, transform 0.25s ease;
       pointer-events: none;
     }
+    .radar-cheer-banner.is-leader {
+      background: #5c3a00;
+      color: #fffdf7;
+    }
     .radar-cheer-banner.show {
       opacity: 1;
-      transform: translateY(0);
+      transform: translate(-50%, -50%);
     }
     @media print {
       .radar-actor-chip,
@@ -134,7 +152,7 @@ function resolveActorContext() {
 }
 
 let cheerTimer = null;
-function showRadarCheer(message, durationMs = 3400) {
+function showRadarCheer(message, durationMs = 3400, isLeader = false) {
   if (!message) return;
   ensureRadarStyles();
   let banner = document.getElementById("radar-cheer-banner");
@@ -146,6 +164,7 @@ function showRadarCheer(message, durationMs = 3400) {
     banner.setAttribute("aria-live", "polite");
     document.body.append(banner);
   }
+  banner.classList.toggle("is-leader", Boolean(isLeader));
   banner.textContent = message;
   requestAnimationFrame(() => banner.classList.add("show"));
   clearTimeout(cheerTimer);
@@ -199,10 +218,10 @@ function registerRecordingAction(actor) {
   if (!actor.name) return;
   recordedCount += 1;
   if (recordedCount % 10 === 0) {
-    showRadarCheer(formatLine(pickRandom(RADAR_MILESTONES), actor.name));
+    showRadarCheer(formatLine(pickRandom(RADAR_MILESTONES), actor.name), 3600, actor.isLeader);
   } else if (recordedCount === 1 || recordedCount % 5 === 0) {
     const pool = actor.isLeader ? LEADER_CHEERS : RADAR_CHEERS;
-    showRadarCheer(formatLine(pickRandom(pool), actor.name));
+    showRadarCheer(formatLine(pickRandom(pool), actor.name), 3400, actor.isLeader);
   }
 }
 
@@ -227,15 +246,21 @@ function setupRecordingCheers() {
     if (closeBtn) {
       const actor = resolveActorContext();
       if (actor.name) {
-        showRadarCheer(formatLine(pickRandom(RADAR_CLOSE_MESSAGES), actor.name), 4200);
+        showRadarCheer(formatLine(pickRandom(RADAR_CLOSE_MESSAGES), actor.name), 4200, actor.isLeader);
       }
       return;
     }
 
     const rowBtn = target.closest("#rows button");
     if (!rowBtn) return;
-    if ((rowBtn.textContent || "").trim() === "تسجيل حضور") {
-      registerRecordingAction(resolveActorContext());
+    const label = (rowBtn.textContent || "").trim();
+    const actor = resolveActorContext();
+    if (!actor.name) return;
+
+    if (label === "تسجيل حضور") {
+      registerRecordingAction(actor);
+    } else if (label === "إلغاء الحضور") {
+      showRadarCheer(formatLine(pickRandom(RADAR_UNDO_MESSAGES), actor.name), 2600, actor.isLeader);
     }
   });
 }
@@ -253,8 +278,8 @@ function refreshRadarActor(shouldGreet = false) {
   if (shouldGreet && lastGreetedKey !== greetKey && sessionStorage.getItem("radar-greeted") !== "1") {
     lastGreetedKey = `${actor.email || actor.name}:1`;
     sessionStorage.setItem("radar-greeted", "1");
-    const pool = actor.isLeader ? LEADER_CHEERS : RADAR_CHEERS;
-    showRadarCheer(formatLine(pickRandom(pool), actor.name), 3800);
+    const pool = actor.isLeader ? LEADER_CHEERS : RADAR_GREETINGS;
+    showRadarCheer(formatLine(pickRandom(pool), actor.name), 3800, actor.isLeader);
   }
 }
 
