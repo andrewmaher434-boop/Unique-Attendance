@@ -328,7 +328,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         <input id="bdaySearch" type="search" placeholder="ابحث بالاسم أو الكود">
       </div>
       <p id="birthdayImportNote" class="note">للاستيراد: افتح Google Calendar من المتصفح ثم الإعدادات ← استيراد وتصدير، واختر تقويمًا مخصصًا وملف birthdays.ics. فعّل إشعارات التقويم على هاتفك ليصلك التنبيه حتى عندما يكون الموقع مغلقًا. الملف لا يتزامن تلقائيًا مع الموقع.</p>
-      <div id="birthdayMessage" class="msg" role="status">تواريخ الميلاد وتحديثها.</div>
+      <div id="birthdayMessage" class="msg" role="status"> </div>
       <div class="table-wrap">
         <table>
           <thead><tr id="birthdayHeadRow"><th>الكود</th><th>اسم الخادم</th><th>تاريخ الميلاد</th><th id="birthdayActionTh">الإجراء</th></tr></thead>
@@ -454,7 +454,7 @@ function applyGuestView(){
     $('exportBirthdays')?.classList.remove('hidden');
     $('birthdaySubtitle').textContent='أضف تاريخ الميلاد لكل خادم ثم نزّل ملف التقويم السنوي لاستيراده في Google Calendar.';
     $('birthdayImportNote').classList.remove('hidden');
-    $('birthdayMessage').textContent='يمكنك استعراض تواريخ الميلاد وتحديثها وتنزيل ملف التقويم.';
+    $('birthdayMessage').textContent='';
   }
 }
 
