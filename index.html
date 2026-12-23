@@ -383,6 +383,13 @@ import{getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,del
 const firebaseConfig={apiKey:'AIzaSyB5jJDkAywfrqDdJTANqdiE5aSgVaZTq1A',authDomain:'unique-attendance.firebaseapp.com',projectId:'unique-attendance',storageBucket:'unique-attendance.firebasestorage.app',messagingSenderId:'233925150534',appId:'1:233925150534:web:d21592c829e09fffba4747',measurementId:'G-W63JQ3XS1J'};
 const ADMIN_EMAIL='andrewmaher434@gmail.com',EXTRA_EDITORS=['remonda.rauof.aziz@gmail.com'],months=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'],initialNames=['يوستينا عماد','كريستين سعيد','ميراندا','نيفين جورج','يوستينا ظريف','ليديا مدحت','نرمين مجدي 1','نرمين ابراهيم','ميرنا جميل','كيرلس يسي','منى وجدي','ماريان برسوم','ريموندا رووف','مارينا فايز','هالة فواد','دينا جمال','شيرين وصفي','نرمين مجدي 2','كيرلس رفعت','هاني نصيف','ماري','ميريام فيكتور','فيرنا','روشان سمعان','أندرو ماهر','سماح','ماري توني','مارينا بنيامين','مريم سدراك','تريزه سمير'];
 
+const RADAR_PROFILES={
+  'minalovemirna67@gmail.com':{name:'ميرنا',badge:'رادار الخدمة'},
+  'youstinazarif23@gmail.com':{name:'يوستينا',badge:'رادار الخدمة'},
+  'remonda.rauof.aziz@gmail.com':{name:'ريموندا',badge:'رئيسة جمهورية الخدمة'},
+  'andrew.maher@evapharma.com':{name:'أندرو',badge:'أدمن الكواليس'}
+};
+
 const OFFLINE_CACHE_KEY='unique-attendance-cache-v1';
 const OFFLINE_QUEUE_KEY='unique-attendance-queue-v1';
 const CUSTOM_MEETING_KEY='unique-attendance-custom-meeting-v1';
@@ -472,14 +479,22 @@ function syncRadarActor(user){
   const nameEl=$('current-user-name');
   if(!user||user.isAnonymous){
     sessionStorage.removeItem('radar_actor_name');
+    sessionStorage.removeItem('radar_actor_email');
+    sessionStorage.removeItem('radar_actor_badge');
+    sessionStorage.removeItem('radar-greeted');
     if(nameEl){nameEl.textContent='';nameEl.classList.add('hidden');}
     actorSlot?.classList.add('hidden');
     window.dispatchEvent(new Event('radar:actor-changed'));
     return;
   }
   const email=normalizeEmail(user.email);
-  const name=(user.displayName||'').trim()||(email?email.split('@')[0]:'مسؤول الكشف');
+  const profile=RADAR_PROFILES[email];
+  const name=profile?.name||(user.displayName||'').trim()||(email?email.split('@')[0]:'مسؤول الكشف');
+  const badge=profile?.badge||'رادار الخدمة';
+
   sessionStorage.setItem('radar_actor_name',name);
+  sessionStorage.setItem('radar_actor_email',email);
+  sessionStorage.setItem('radar_actor_badge',badge);
   if(nameEl){nameEl.textContent=name;}
   actorSlot?.classList.remove('hidden');
   window.dispatchEvent(new Event('radar:actor-changed'));
