@@ -1,9 +1,10 @@
-const CACHE_NAME = 'attendance-pwa-v2';
+const CACHE_NAME = 'attendance-pwa-v3';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './1.png'
+  './1.png',
+  './servant-radar.js'
 ];
 
 self.addEventListener('install', (event) => {
