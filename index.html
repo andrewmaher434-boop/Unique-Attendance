@@ -136,9 +136,15 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
     <div class="top-bar">
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
-        <h1>حضور الخدام <span class="ver-badge">v2.9.5</span></h1>
+        <div>
+          <h1>حضور الخدام <span class="ver-badge">v2.9.5</span></h1>
+          <div id="radarActorSlot" class="hidden" style="margin-top:6px"></div>
+        </div>
       </div>
-      <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span id="current-user-name" class="hidden"></span>
+        <button id="topLogoutBtn" class="top-logout hidden" type="button">تسجيل الخروج</button>
+      </div>
     </div>
     <nav id="tabs" class="tabs hidden" aria-label="التنقل بين الصفحات">
       <button type="button" class="active" data-page="attendancePage">تسجيل الحضور</button>
@@ -460,6 +466,24 @@ function applyGuestView(){
 
 function normalizeEmail(v){return String(v||'').trim().toLowerCase();}
 function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(v));}
+
+function syncRadarActor(user){
+  const actorSlot=$('radarActorSlot');
+  const nameEl=$('current-user-name');
+  if(!user||user.isAnonymous){
+    sessionStorage.removeItem('radar_actor_name');
+    if(nameEl){nameEl.textContent='';nameEl.classList.add('hidden');}
+    actorSlot?.classList.add('hidden');
+    window.dispatchEvent(new Event('radar:actor-changed'));
+    return;
+  }
+  const email=normalizeEmail(user.email);
+  const name=(user.displayName||'').trim()||(email?email.split('@')[0]:'مسؤول الكشف');
+  sessionStorage.setItem('radar_actor_name',name);
+  if(nameEl){nameEl.textContent=name;}
+  actorSlot?.classList.remove('hidden');
+  window.dispatchEvent(new Event('radar:actor-changed'));
+}
 
 function message(text,error=false,scope='both'){
   const targets=[];
@@ -1434,6 +1458,7 @@ onAuthStateChanged(auth,async user=>{
   unsubscribeAccessRequests?.();unsubscribeAccessRequests=null;
   if(!user){
     isAdmin=canAdd=isGuest=false;
+    syncRadarActor(null);
     $('authCard').classList.remove('hidden');$('app').classList.add('hidden');$('tabs').classList.add('hidden');
     $('addCard').classList.add('hidden');$('adminCard').classList.add('hidden');$('topLogoutBtn').classList.add('hidden');
     message('سجّل دخولك بالبريد وكلمة المرور، أو اضغط «دخول زائر (أعياد الميلاد فقط)»، أو اكتب اسمك وبريدك واضغط «إرسال طلب انضمام».',false,'auth');
@@ -1443,6 +1468,7 @@ onAuthStateChanged(auth,async user=>{
   isGuest=user.isAnonymous;
   if(isGuest){
     isAdmin=false;canAdd=false;
+    syncRadarActor(null);
     $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
     applyGuestView();await loadData();return;
   }
@@ -1452,6 +1478,7 @@ onAuthStateChanged(auth,async user=>{
   let hasExtra=false;
   try{const uSnap=await getDoc(doc(db,'users',user.uid));const role=uSnap.exists()?uSnap.data().role:null;hasExtra=emailRole==='editor'||role==='editor'||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);}catch(_){}
   canAdd=isAdmin||hasExtra;
+  syncRadarActor(user);
   $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
   $('addCard').classList.toggle('hidden',!canAdd);$('adminCard').classList.toggle('hidden',!isAdmin);
   applyGuestView();syncMobileSections(false);
@@ -1474,5 +1501,6 @@ onAuthStateChanged(auth,async user=>{
 
 if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});}
 </script>
+<script type="module" src="./servant-radar.js"></script>
 </body>
 </html>
