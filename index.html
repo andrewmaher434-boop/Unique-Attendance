@@ -946,11 +946,11 @@ function renderUpcomingBirthdays(){
   }
   upcoming.sort((a,b)=>a.diffDays-b.diffDays||a.name.localeCompare(b.name,'ar'));
   if(!upcoming.length){
-    box.textContent='أعياد ميلاد خلال 14 يومًا: لا يوجد أعياد ميلاد قريبة.';
+    box.textContent='الحق في حد عيد ميلاده قرب.: لا يوجد أعياد ميلاد قريبة.';
     return;
   }
   const items=upcoming.map(u=>u.diffDays===0?`<strong>${esc(u.name)}</strong> (اليوم - ${u.label})`:`<strong>${esc(u.name)}</strong> (بعد ${u.diffDays} يوم - ${u.label})`);
-  box.innerHTML=`أعياد ميلاد خلال 14 يومًا: ${items.join(' • ')}`;
+  box.innerHTML=`الحق في حد تاريخ ميلاده قرب: ${items.join(' • ')}`;
 }
 
 function renderBirthdays(){
