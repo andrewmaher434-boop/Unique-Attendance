@@ -363,6 +363,10 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
         </div>
         <button type="submit">حفظ الصلاحية</button>
       </form>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+        <button id="syncPublicBirthdaysBtn" class="secondary" type="button">مزامنة أعياد الميلاد للزوار</button>
+        <span id="syncBirthdaysStatus" class="note"></span>
+      </div>
       <div id="accessRequestsBox" style="margin-bottom:14px">
         <h3 style="font-size:16px;margin:0 0 8px">طلبات الانضمام المعلقة</h3>
         <div id="accessRequestList">جارٍ تحميل طلبات الانضمام...</div>
@@ -387,7 +391,8 @@ const RADAR_PROFILES={
   'minalovemirna67@gmail.com':{name:'ميرنا',badge:'رادار الخدمة'},
   'youstinazarif23@gmail.com':{name:'يوستينا',badge:'رادار الخدمة'},
   'remonda.rauof.aziz@gmail.com':{name:'ريموندا',badge:'رئيسة جمهورية الخدمة'},
-  'andrew.maher@evapharma.com':{name:'أندرو',badge:'أدمن الكواليس'}
+  'andrew.maher@evapharma.com':{name:'أندرو',badge:'نائب الليدر ومهندس البرنامج'},
+  'andrewmaher434@gmail.com':{name:'أندرو',badge:'نائب الليدر ومهندس البرنامج'}
 };
 
 const OFFLINE_CACHE_KEY='unique-attendance-cache-v1';
@@ -898,12 +903,37 @@ async function loadData(){
   syncAllViews();
 }
 
-async function syncPublicBirthdays(){
-  if(isGuest||!canAdd||!navigator.onLine)return;
+async function syncPublicBirthdays(cleanOrphans=false){
+  if(isGuest||!canAdd)throw new Error('ليس لديك صلاحية مزامنة أعياد الميلاد.');
+  if(!navigator.onLine)throw new Error('أنت حاليًا أوفلاين، اتصل بالإنترنت أولًا.');
+
+  const validCodes=new Set(people.map(p=>String(p.code)));
+  let updated=0;
+  let removed=0;
+
   for(const p of people){
-    const payload={code:p.code,name:p.name,birthday:birthdayValue(p.birthday)||null,updatedAt:Date.now()};
-    await setDoc(doc(db,'public_birthdays',p.code),payload,{merge:true});
+    const code=String(p.code);
+    const payload={
+      code,
+      name:p.name,
+      birthday:birthdayValue(p.birthday)||null,
+      updatedAt:Date.now()
+    };
+    await setDoc(doc(db,'public_birthdays',code),payload,{merge:false});
+    updated++;
   }
+
+  if(cleanOrphans&&isAdmin){
+    const snap=await getDocs(collection(db,'public_birthdays'));
+    for(const d of snap.docs){
+      if(!validCodes.has(String(d.id))){
+        await deleteDoc(doc(db,'public_birthdays',d.id));
+        removed++;
+      }
+    }
+  }
+
+  return {updated,removed};
 }
 
 async function saveRoster(){
@@ -916,7 +946,7 @@ async function saveRoster(){
   }
   try{
     await setDoc(doc(db,'settings','roster'),{people,deletedIds,updatedAt:Date.now()},{merge:true});
-    try{await syncPublicBirthdays();}catch(_){}
+    try{await syncPublicBirthdays(false);}catch(_){}
   }catch(_){
     enqueueOp({type:'save_roster',people,deletedIds});
   }
@@ -1362,6 +1392,26 @@ $('roleAssignForm').onsubmit=async e=>{
   try{await setDoc(doc(db,'email_roles',email),{email,role,updatedAt:Date.now()});$('roleEmailInput').value='';await renderEmailRoles();message(`تم حفظ صلاحية «${roleLabel(role)}» للبريد ${email}.`,false,'app');}
   catch(x){message(err(x),true,'app');}
 };
+
+$('syncPublicBirthdaysBtn')?.addEventListener('click',async()=>{
+  const btn=$('syncPublicBirthdaysBtn');
+  const status=$('syncBirthdaysStatus');
+  if(!isAdmin)return;
+  btn.disabled=true;
+  if(status)status.textContent='جارٍ المزامنة وتنظيف السجلات القديمة...';
+  try{
+    const {updated,removed}=await syncPublicBirthdays(true);
+    const msg=`تمت مزامنة ${updated} سجل${removed?` وحذف ${removed} سجل قديم`:''}.`;
+    if(status)status.textContent=msg;
+    message(msg,false,'app');
+  }catch(e){
+    const msg=err(e);
+    if(status)status.textContent=msg;
+    message(msg,true,'app');
+  }finally{
+    btn.disabled=false;
+  }
+});
 
 function busy(v){$('loginBtn').disabled=v;$('requestAccessBtn').disabled=v;$('guestBtn').disabled=v;}
 
