@@ -137,7 +137,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
         <div>
-          <h1>حضور الخدام <span class="ver-badge">v2.9.6</span></h1>
+          <h1>حضور الخدام <span class="ver-badge">v2.9.7</span></h1>
           <div id="radarActorSlot" class="hidden" style="margin-top:6px"></div>
         </div>
       </div>
@@ -951,7 +951,12 @@ async function saveRoster(){
   }
   try{
     await setDoc(doc(db,'settings','roster'),{people,deletedIds,updatedAt:Date.now()},{merge:true});
-    try{await syncPublicBirthdays(isAdmin);}catch(_){}
+    try{
+      await syncPublicBirthdays(isAdmin);
+    }catch(syncErr){
+      console.warn('syncPublicBirthdays error:',syncErr);
+      message(`تم حفظ الكشف لكن تعذرت مزامنة أعياد الميلاد للزوار: ${err(syncErr)}`,true,'app');
+    }
   }catch(_){
     enqueueOp({type:'save_roster',people,deletedIds});
   }
@@ -1543,11 +1548,10 @@ onAuthStateChanged(auth,async user=>{
     renderSyncBadge();
   }
   if(canAdd&&navigator.onLine){
-    const syncKey=`pub_bday_synced_${currentUser.uid}`;
-    if(!sessionStorage.getItem(syncKey)){
-      sessionStorage.setItem(syncKey,'1');
-      syncPublicBirthdays(isAdmin).catch(()=>{});
-    }
+    syncPublicBirthdays(isAdmin).catch((e)=>{
+      console.warn('auto syncPublicBirthdays failed:',e);
+      message(`تعذرت المزامنة التلقائية لأعياد الميلاد: ${err(e)}`,true,'app');
+    });
   }
   if(isAdmin&&navigator.onLine){
     await renderUsers();
