@@ -1,4 +1,4 @@
-const CACHE_NAME = 'attendance-pwa-v3';
+const CACHE_NAME = 'attendance-pwa-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -50,7 +50,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first للملفات الثابتة مع fallback للكاش عشان التحديثات توصل بسرعة
   event.respondWith(
     fetch(req)
       .then((res) => {
