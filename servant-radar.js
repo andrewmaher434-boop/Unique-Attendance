@@ -2,14 +2,21 @@ const RADAR_PROFILES = {
   "minalovemirna67@gmail.com": { name: "ميرنا", badge: "رادار الخدمة" },
   "youstinazarif23@gmail.com": { name: "يوستينا", badge: "رادار الخدمة" },
   "remonda.rauof.aziz@gmail.com": { name: "ريموندا", badge: "رئيسة جمهورية الخدمة" },
-  "andrew.maher@evapharma.com": { name: "أندرو", badge: "أدمن الكواليس" },
-  "andrewmaher434@gmail.com": { name: "أندرو", badge: "أدمن الكواليس" }
+  "andrew.maher@evapharma.com": { name: "أندرو", badge: "نائب الليدر ومهندس البرنامج" },
+  "andrewmaher434@gmail.com": { name: "أندرو", badge: "نائب الليدر ومهندس البرنامج" }
 };
 
 const RADAR_GREETINGS = [
   "أهلاً يا {name}.. الرادار جاهز والكشف تحت المراقبة.",
   "نورت الخدمة يا {name}، يلا نبدأ رصد بهدوء.",
   "الرادار فتح عينه يا {name}.. أي اسم هيتسجل في لحظته."
+];
+
+const ARCHITECT_CHEERS = [
+  "المهندس دخل.. الكود شغال والرادار بيحيي صاحبه.",
+  "أوامرك يا أندرو.. نائب الليدر حاضر والبرنامج تحت السيطرة.",
+  "تسلم إيدك يا أندرو، اللي بنى النظام عارف يظبط كشفه.",
+  "الرادار شغال بروح مهندسه.. كل حركة مرصودة."
 ];
 
 const RADAR_CHEERS = [
@@ -77,6 +84,15 @@ function ensureRadarStyles() {
       background: #9a5b00;
       color: #fffdf7;
     }
+    .radar-actor-chip.is-architect {
+      background: #e9f2f7;
+      border-color: #9ec0d4;
+      color: #143b52;
+    }
+    .radar-actor-chip.is-architect .radar-actor-badge {
+      background: #1b5273;
+      color: #f4f9fc;
+    }
     .radar-cheer-banner {
       position: fixed;
       top: 50%;
@@ -100,6 +116,10 @@ function ensureRadarStyles() {
     .radar-cheer-banner.is-leader {
       background: #5c3a00;
       color: #fffdf7;
+    }
+    .radar-cheer-banner.is-architect {
+      background: #16425b;
+      color: #f4f9fc;
     }
     .radar-cheer-banner.show {
       opacity: 1;
@@ -139,7 +159,7 @@ function resolveActorContext() {
     (email.includes("@") ? email.split("@")[0] : "");
 
   if (!name) {
-    return { name: "", badge: "", email: "", isLeader: false };
+    return { name: "", badge: "", email: "", isLeader: false, isArchitect: false };
   }
 
   const badge =
@@ -148,11 +168,14 @@ function resolveActorContext() {
     "رادار الخدمة";
 
   const isLeader = email === "remonda.rauof.aziz@gmail.com";
-  return { name, badge, email, isLeader };
+  const isArchitect =
+    email === "andrew.maher@evapharma.com" || email === "andrewmaher434@gmail.com";
+
+  return { name, badge, email, isLeader, isArchitect };
 }
 
 let cheerTimer = null;
-function showRadarCheer(message, durationMs = 3400, isLeader = false) {
+function showRadarCheer(message, durationMs = 3400, actor = null) {
   if (!message) return;
   ensureRadarStyles();
   let banner = document.getElementById("radar-cheer-banner");
@@ -164,7 +187,8 @@ function showRadarCheer(message, durationMs = 3400, isLeader = false) {
     banner.setAttribute("aria-live", "polite");
     document.body.append(banner);
   }
-  banner.classList.toggle("is-leader", Boolean(isLeader));
+  banner.classList.toggle("is-leader", Boolean(actor?.isLeader));
+  banner.classList.toggle("is-architect", Boolean(actor?.isArchitect && !actor?.isLeader));
   banner.textContent = message;
   requestAnimationFrame(() => banner.classList.add("show"));
   clearTimeout(cheerTimer);
@@ -207,6 +231,7 @@ function mountRadarActorBadge(actor) {
   }
 
   chip.classList.toggle("is-leader", actor.isLeader);
+  chip.classList.toggle("is-architect", actor.isArchitect && !actor.isLeader);
   chip.querySelector(".radar-actor-name").textContent = actor.name;
   chip.querySelector(".radar-actor-badge").textContent = actor.badge;
 }
@@ -214,14 +239,19 @@ function mountRadarActorBadge(actor) {
 let recordedCount = 0;
 let lastGreetedKey = "";
 
+function pickCheerPool(actor) {
+  if (actor.isLeader) return LEADER_CHEERS;
+  if (actor.isArchitect) return ARCHITECT_CHEERS;
+  return RADAR_CHEERS;
+}
+
 function registerRecordingAction(actor) {
   if (!actor.name) return;
   recordedCount += 1;
   if (recordedCount % 10 === 0) {
-    showRadarCheer(formatLine(pickRandom(RADAR_MILESTONES), actor.name), 3600, actor.isLeader);
+    showRadarCheer(formatLine(pickRandom(RADAR_MILESTONES), actor.name), 3600, actor);
   } else if (recordedCount === 1 || recordedCount % 5 === 0) {
-    const pool = actor.isLeader ? LEADER_CHEERS : RADAR_CHEERS;
-    showRadarCheer(formatLine(pickRandom(pool), actor.name), 3400, actor.isLeader);
+    showRadarCheer(formatLine(pickRandom(pickCheerPool(actor)), actor.name), 3400, actor);
   }
 }
 
@@ -246,7 +276,7 @@ function setupRecordingCheers() {
     if (closeBtn) {
       const actor = resolveActorContext();
       if (actor.name) {
-        showRadarCheer(formatLine(pickRandom(RADAR_CLOSE_MESSAGES), actor.name), 4200, actor.isLeader);
+        showRadarCheer(formatLine(pickRandom(RADAR_CLOSE_MESSAGES), actor.name), 4200, actor);
       }
       return;
     }
@@ -260,7 +290,7 @@ function setupRecordingCheers() {
     if (label === "تسجيل حضور") {
       registerRecordingAction(actor);
     } else if (label === "إلغاء الحضور") {
-      showRadarCheer(formatLine(pickRandom(RADAR_UNDO_MESSAGES), actor.name), 2600, actor.isLeader);
+      showRadarCheer(formatLine(pickRandom(RADAR_UNDO_MESSAGES), actor.name), 2600, actor);
     }
   });
 }
@@ -278,8 +308,8 @@ function refreshRadarActor(shouldGreet = false) {
   if (shouldGreet && lastGreetedKey !== greetKey && sessionStorage.getItem("radar-greeted") !== "1") {
     lastGreetedKey = `${actor.email || actor.name}:1`;
     sessionStorage.setItem("radar-greeted", "1");
-    const pool = actor.isLeader ? LEADER_CHEERS : RADAR_GREETINGS;
-    showRadarCheer(formatLine(pickRandom(pool), actor.name), 3800, actor.isLeader);
+    const pool = actor.isLeader ? LEADER_CHEERS : actor.isArchitect ? ARCHITECT_CHEERS : RADAR_GREETINGS;
+    showRadarCheer(formatLine(pickRandom(pool), actor.name), 3800, actor);
   }
 }
 
