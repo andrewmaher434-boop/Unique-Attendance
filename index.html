@@ -137,7 +137,7 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
       <div class="top-head">
         <img class="top-logo" src="1.png" alt="شعار الفريق">
         <div>
-          <h1>حضور الخدام <span class="ver-badge">v2.9.7</span></h1>
+          <h1>حضور الخدام <span class="ver-badge">v2.9.8</span></h1>
           <div id="radarActorSlot" class="hidden" style="margin-top:6px"></div>
         </div>
       </div>
@@ -1098,13 +1098,39 @@ function exportBirthdaysCalendar(){
   if(isGuest)return;
   const entries=people.filter(p=>validBirthday(p.birthday));
   if(!entries.length){$('birthdayMessage').textContent='أضف تاريخ ميلاد واحدًا على الأقل قبل تنزيل التقويم.';return;}
-  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z'),events=entries.map(p=>{
-    const date=calendarBirthdayDate(birthdayValue(p.birthday)),title=icsEscape(`عيد ميلاد ${p.name}`);
-    return['BEGIN:VEVENT',`UID:birthday-${icsEscape(p.code)}@unique-attendance`,`DTSTAMP:${stamp}`,`DTSTART;VALUE=DATE:${date}`,'DURATION:P1D','RRULE:FREQ=YEARLY',`SUMMARY:${title}`,`DESCRIPTION:${title}`,'BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:PT9H',`DESCRIPTION:${title}`,'END:VALARM','END:VEVENT'].join('\r\n');
+  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+  const events=entries.map((p,idx)=>{
+    const date=calendarBirthdayDate(birthdayValue(p.birthday));
+    const title=icsEscape(`عيد ميلاد ${p.name}`);
+    const safeCode=String(p.code||idx+1).replace(/[^a-zA-Z0-9_-]/g,'');
+    return[
+      'BEGIN:VEVENT',
+      `UID:bday-${safeCode}-${idx}@unique-attendance`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${date}`,
+      'RRULE:FREQ=YEARLY',
+      `SUMMARY:${title}`,
+      `DESCRIPTION:${title}`,
+      'END:VEVENT'
+    ].join('\r\n');
   });
-  const content=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Unique Attendance//Birthdays//AR','CALSCALE:GREGORIAN','METHOD:PUBLISH',...events,'END:VCALENDAR',''].join('\r\n'),url=URL.createObjectURL(new Blob([content],{type:'text/calendar;charset=utf-8'})),link=document.createElement('a');
-  link.href=url;link.download='birthdays.ics';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  $('birthdayMessage').textContent=`تم تنزيل تقويم ${entries.length} عيد ميلاد. استورده في Google Calendar وفعّل إشعارات التقويم على هاتفك.`;
+  const content=[
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Unique Attendance//Birthdays//AR',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    ...events,
+    'END:VCALENDAR',
+    ''
+  ].join('\r\n');
+  const url=URL.createObjectURL(new Blob([content],{type:'text/calendar;charset=utf-8'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download='birthdays.ics';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $('birthdayMessage').textContent=`تم تنزيل تقويم ${entries.length} عيد ميلاد. استورده في تقويم مخصص في Google Calendar.`;
 }
 
 function normalizeTamamText(value){
