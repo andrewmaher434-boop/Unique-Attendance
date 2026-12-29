@@ -393,6 +393,7 @@ const RADAR_PROFILES={
 const OFFLINE_CACHE_KEY='unique-attendance-cache-v1';
 const OFFLINE_QUEUE_KEY='unique-attendance-queue-v1';
 const OFFLINE_ROLE_KEY='unique-attendance-role-v1';
+const OFFLINE_SESSION_KEY='unique-attendance-session-v1';
 const CUSTOM_MEETING_KEY='unique-attendance-custom-meeting-v1';
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
@@ -496,6 +497,54 @@ function loadRoleCache(email,uid){
     return same?raw:null;
   }catch(_){return null;}
 }
+function saveOfflineSession(user){
+  try{
+    localStorage.setItem(OFFLINE_SESSION_KEY,JSON.stringify({
+      email:normalizeEmail(user?.email||''),
+      uid:String(user?.uid||''),
+      savedAt:Date.now()
+    }));
+  }catch(_){}
+}
+function loadOfflineSession(){
+  try{
+    return JSON.parse(localStorage.getItem(OFFLINE_SESSION_KEY)||'null');
+  }catch(_){return null;}
+}
+function enterOfflineSession(emailInput=''){
+  const sess=loadOfflineSession();
+  const cachedRole=loadRoleCache(emailInput||sess?.email,sess?.uid);
+  const normEmail=normalizeEmail(emailInput||sess?.email||'');
+  const hasCache=Boolean(localStorage.getItem(OFFLINE_CACHE_KEY));
+  if(!hasCache&&!sess&&!cachedRole)return false;
+  if(emailInput&&sess?.email&&normalizeEmail(emailInput)!==sess.email)return false;
+
+  currentUser={
+    uid:sess?.uid||cachedRole?.uid||'offline-user',
+    email:normEmail||cachedRole?.email||'',
+    displayName:'',
+    isAnonymous:false,
+    __offline:true
+  };
+  isGuest=false;
+  isAdmin=Boolean(cachedRole?.isAdmin??(normEmail===normalizeEmail(ADMIN_EMAIL)));
+  canAdd=Boolean(cachedRole?.canAdd??(isAdmin||EXTRA_EDITORS.map(normalizeEmail).includes(normEmail)));
+
+  syncRadarActor(currentUser);
+  $('authCard').classList.add('hidden');
+  $('topLogoutBtn').classList.remove('hidden');
+  $('app').classList.remove('hidden');
+  $('tabs').classList.remove('hidden');
+  $('addCard').classList.toggle('hidden',!canAdd);
+  $('adminCard').classList.toggle('hidden',!isAdmin);
+  applyGuestView();
+  syncMobileSections(false);
+  loadOfflineSnapshot();
+  syncAllViews();
+  renderSyncBadge();
+  message('وضع أوفلاين: تم فتح آخر جلسة وبيانات محفوظة؛ التعديلات ستُزامن عند عودة النت.',false,'app');
+  return true;
+}
 
 function syncRadarActor(user){
   const actorSlot=$('radarActorSlot');
@@ -595,7 +644,7 @@ function loadOfflineSnapshot(){
 }
 function renderSyncBadge(){
   const pending=readQueue().length;
-  const online=navigator.onLine;
+  const online=navigator.onLine&&!currentUser?.__offline;
   const bar=$('syncBar');
   const txt=$('syncStatusText');
   const btn=$('syncNowBtn');
@@ -640,7 +689,7 @@ function enqueueOp(op){
     writeQueue(queue);
   }
   saveOfflineSnapshot();
-  if(navigator.onLine)flushOfflineQueue().catch(()=>{});
+  if(navigator.onLine&&currentUser&&!currentUser.__offline)flushOfflineQueue().catch(()=>{});
 }
 async function applyOpToFirestore(op){
   if(op.type==='toggle_attendance'){
@@ -696,7 +745,7 @@ async function applyOpToFirestore(op){
   }
 }
 async function flushOfflineQueue(){
-  if(isSyncingQueue||isGuest||!currentUser||!navigator.onLine)return;
+  if(isSyncingQueue||isGuest||!currentUser||currentUser.__offline||!navigator.onLine)return;
   const queue=readQueue();
   if(!queue.length)return;
   const ordered=[
@@ -835,8 +884,10 @@ async function loadData(){
   const hasSnapshot=loadOfflineSnapshot();
   if(hasSnapshot)syncAllViews();
 
+  const canFetchRemote=navigator.onLine&&!currentUser.__offline;
+
   if(isGuest){
-    if(!navigator.onLine){
+    if(!canFetchRemote){
       renderSyncBadge();
       return;
     }
@@ -872,7 +923,7 @@ async function loadData(){
     return;
   }
 
-  if(!navigator.onLine){
+  if(!canFetchRemote){
     if(!hasSnapshot)people=renumberPeople(initialNames.map(name=>({name})));
     syncAllViews();
     renderSyncBadge();
@@ -947,7 +998,7 @@ async function loadData(){
 }
 
 async function syncPublicBirthdays(cleanOrphans=false){
-  if(isGuest||!canAdd||!navigator.onLine)return{updated:0,removed:0};
+  if(isGuest||!canAdd||!navigator.onLine||currentUser?.__offline)return{updated:0,removed:0};
 
   const validCodes=new Set(people.map(p=>String(p.code)));
   let updated=0;
@@ -982,7 +1033,7 @@ async function saveRoster(){
   if(isGuest)return;
   people=renumberPeople(people.filter(p=>!deletedIds[String(p.id||'')]));
   saveOfflineSnapshot();
-  if(!navigator.onLine){
+  if(!navigator.onLine||currentUser?.__offline){
     enqueueOp({type:'save_roster',people,deletedIds});
     return;
   }
@@ -1004,7 +1055,7 @@ async function saveAllSessions(){
     const sep=k.lastIndexOf('|');
     if(sep<=0)continue;
     const name=k.slice(0,sep),date=k.slice(sep+1);
-    if(!navigator.onLine){
+    if(!navigator.onLine||currentUser?.__offline){
       for(const[code,rec]of Object.entries(records||{})){
         enqueueOp({type:'toggle_attendance',sessionKey:k,code,present:true,time:rec?.time||''});
       }
@@ -1032,7 +1083,7 @@ async function saveInlineName(person,newVal){
   syncAllViews();
   try{
     await saveRoster();
-    message(navigator.onLine?`تم تحديث الاسم من «${oldName}» إلى «${trimmed}».`:`تم حفظ الاسم «${trimmed}» أوفلاين وسيُزامن تلقائيًا.`,false,'app');
+    message(navigator.onLine&&!currentUser?.__offline?`تم تحديث الاسم من «${oldName}» إلى «${trimmed}».`:`تم حفظ الاسم «${trimmed}» أوفلاين وسيُزامن تلقائيًا.`,false,'app');
   }catch(e){
     person.name=oldName;
     syncAllViews();
@@ -1109,7 +1160,7 @@ async function saveBirthday(code,value){
   person.updatedAt=Date.now();
   try{
     await saveRoster();
-    $('birthdayMessage').textContent=navigator.onLine?`تم حفظ تاريخ ميلاد ${person.name}.`:`تم حفظ تاريخ ميلاد ${person.name} أوفلاين وسيُزامن تلقائيًا.`;
+    $('birthdayMessage').textContent=navigator.onLine&&!currentUser?.__offline?`تم حفظ تاريخ ميلاد ${person.name}.`:`تم حفظ تاريخ ميلاد ${person.name} أوفلاين وسيُزامن تلقائيًا.`;
     renderBirthdays();
   }catch(e){
     if(oldBirthday)person.birthday=oldBirthday;else delete person.birthday;
@@ -1247,7 +1298,7 @@ async function removePerson(person){
   try{
     await saveRoster();
     await saveAllSessions();
-    message(navigator.onLine?`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`:`تمت إزالة «${person.name}» أوفلاين وستُزامن تلقائيًا.`,false,'app');
+    message(navigator.onLine&&!currentUser?.__offline?`تمت إزالة «${person.name}» وحفظ الكشف وإعادة الترقيم تلقائيًا.`:`تمت إزالة «${person.name}» أوفلاين وستُزامن تلقائيًا.`,false,'app');
   }catch(e){people=oldPeople;attendance=oldAttendance;deletedIds=oldDeleted;syncAllViews();message(err(e),true,'app');}
 }
 
@@ -1329,7 +1380,7 @@ async function toggle(code){
   render();
   saveOfflineSnapshot();
   enqueueOp({type:'toggle_attendance',sessionKey:k,code,present,time:present?nowTime:''});
-  if(navigator.onLine)message(present?'تم تسجيل الحضور وحفظه.':'تم إلغاء الحضور وحفظه.',false,'app');
+  if(navigator.onLine&&!currentUser?.__offline)message(present?'تم تسجيل الحضور وحفظه.':'تم إلغاء الحضور وحفظه.',false,'app');
 }
 
 function roleLabel(role){return role==='admin'?'أدمن كامل':role==='editor'?'محرر':'زائر';}
@@ -1467,11 +1518,20 @@ function busy(v){$('loginBtn').disabled=v;$('requestAccessBtn').disabled=v;$('gu
 
 $('authForm').onsubmit=async e=>{
   e.preventDefault();
-  if(!$('email').value.trim()||!$('password').value){message('أدخل البريد الإلكتروني وكلمة المرور.',true,'auth');return;}
+  const emailVal=$('email').value.trim();
+  const passVal=$('password').value;
+  if(!emailVal||!passVal){message('أدخل البريد الإلكتروني وكلمة المرور.',true,'auth');return;}
   busy(true);
-  try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);}
-  catch(x){message(err(x),true,'auth');}
-  finally{busy(false);}
+  try{
+    await signInWithEmailAndPassword(auth,emailVal,passVal);
+  }catch(x){
+    if(x?.code==='auth/network-request-failed'&&enterOfflineSession(emailVal)){
+      return;
+    }
+    message(err(x),true,'auth');
+  }finally{
+    busy(false);
+  }
 };
 
 $('resetPasswordBtn')?.addEventListener('click',async()=>{
@@ -1506,6 +1566,14 @@ $('guestBtn').onclick=async()=>{busy(true);try{await signInAnonymously(auth);}ca
 $('topLogoutBtn').onclick=async()=>{
   try{
     localStorage.removeItem(OFFLINE_ROLE_KEY);
+    localStorage.removeItem(OFFLINE_SESSION_KEY);
+    if(currentUser?.__offline){
+      currentUser=null;isAdmin=canAdd=isGuest=false;
+      syncRadarActor(null);
+      $('authCard').classList.remove('hidden');$('app').classList.add('hidden');$('tabs').classList.add('hidden');
+      $('addCard').classList.add('hidden');$('adminCard').classList.add('hidden');$('topLogoutBtn').classList.add('hidden');
+      return;
+    }
     await signOut(auth);
   }catch(x){message(err(x),true,'app');}
 };
@@ -1525,7 +1593,7 @@ $('date').onchange=()=>{
 };
 $('loadBtn').onclick=async()=>{if(isGuest)return;if(!type()||!$('date').value){message('اكتب اسم الخدمة وحدد التاريخ.',true,'app');return;}try{await loadData();message(`تم عرض كشف «${type()}» بتاريخ ${$('date').value}.`,false,'app');}catch(e){message(err(e),true,'app');}};
 $('syncNowBtn').onclick=async()=>{
-  if(isGuest||!currentUser||!navigator.onLine)return;
+  if(isGuest||!currentUser||currentUser.__offline||!navigator.onLine)return;
   await flushOfflineQueue();
   await loadData();
 };
@@ -1538,7 +1606,7 @@ $('addForm').onsubmit=async e=>{
   people=renumberPeople([...people,newPerson]);$('newName').value='';syncAllViews();
   try{
     await saveRoster();
-    message(navigator.onLine?`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`:`تمت إضافة «${name}» أوفلاين وستُزامن تلقائيًا.`,false,'app');
+    message(navigator.onLine&&!currentUser?.__offline?`تمت إضافة «${name}» وإعادة ترقيم الكشف تلقائيًا.`:`تمت إضافة «${name}» أوفلاين وستُزامن تلقائيًا.`,false,'app');
   }
   catch(x){people=old;syncAllViews();message(err(x),true,'app');}
 };
@@ -1628,6 +1696,7 @@ onAuthStateChanged(auth,async user=>{
     isAdmin=email===normalizeEmail(ADMIN_EMAIL);
     canAdd=isAdmin||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);
   }
+  saveOfflineSession(user);
   syncRadarActor(user);
   $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
   $('addCard').classList.toggle('hidden',!canAdd);$('adminCard').classList.toggle('hidden',!isAdmin);
