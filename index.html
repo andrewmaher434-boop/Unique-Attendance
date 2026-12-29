@@ -371,7 +371,6 @@ details.collapsible[open]>summary{margin-bottom:10px;border-bottom:1px solid #e5
       <div id="userList">جارٍ تحميل الحسابات...</div>
     </details>
   </section>
-
   <p id="guestFooterNote" class="note">دخول الزائر يتيح عرض أعياد الميلاد فقط (قراءة فقط).</p>
 </main>
 
@@ -393,6 +392,7 @@ const RADAR_PROFILES={
 
 const OFFLINE_CACHE_KEY='unique-attendance-cache-v1';
 const OFFLINE_QUEUE_KEY='unique-attendance-queue-v1';
+const OFFLINE_ROLE_KEY='unique-attendance-role-v1';
 const CUSTOM_MEETING_KEY='unique-attendance-custom-meeting-v1';
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
@@ -455,7 +455,7 @@ function applyGuestView(){
     $('adminCard')?.classList.add('hidden');
     $('birthdayActionTh')?.classList.add('hidden');
     $('exportBirthdays')?.classList.add('hidden');
-    $('birthdaySubtitle').textContent='عرض أعياد ميلاد الخدام فقط (قراءة فقط).';
+    $('birthdaySubtitle').textContent='عرض أعياد الميلاد فقط (قراءة فقط).';
     $('birthdayImportNote').classList.add('hidden');
     $('birthdayMessage').textContent='عرض أعياد الميلاد فقط للقراءة.';
     document.querySelectorAll('#tabs button').forEach(b=>b.classList.remove('active'));
@@ -475,6 +475,27 @@ function applyGuestView(){
 
 function normalizeEmail(v){return String(v||'').trim().toLowerCase();}
 function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(v));}
+
+function saveRoleCache(email,uid,adminFlag,addFlag){
+  try{
+    localStorage.setItem(OFFLINE_ROLE_KEY,JSON.stringify({
+      email:normalizeEmail(email),
+      uid:String(uid||''),
+      isAdmin:Boolean(adminFlag),
+      canAdd:Boolean(addFlag),
+      savedAt:Date.now()
+    }));
+  }catch(_){}
+}
+function loadRoleCache(email,uid){
+  try{
+    const raw=JSON.parse(localStorage.getItem(OFFLINE_ROLE_KEY)||'null');
+    if(!raw)return null;
+    const normEmail=normalizeEmail(email);
+    const same=(normEmail&&raw.email===normEmail)||(uid&&raw.uid===uid);
+    return same?raw:null;
+  }catch(_){return null;}
+}
 
 function syncRadarActor(user){
   const actorSlot=$('radarActorSlot');
@@ -522,7 +543,8 @@ function err(e){
     'permission-denied':'لا توجد صلاحية؛ تحقق من نشر قواعد Firestore.',
     'auth/invalid-credential':'بيانات الدخول غير صحيحة.',
     'auth/user-not-found':'هذا البريد غير مسجل في Firebase Authentication بعد.',
-    'auth/too-many-requests':'تم إرسال طلبات كثيرة جدًا؛ انتظر قليلًا ثم أعد المحاولة.'
+    'auth/too-many-requests':'تم إرسال طلبات كثيرة جدًا؛ انتظر قليلًا ثم أعد المحاولة.',
+    'auth/network-request-failed':'تعذر الاتصال بالشبكة؛ يتم الاعتماد على البيانات المحلية إن وجدت.'
   };
   return m[e?.code]||e?.message||'حدث خطأ.';
 }
@@ -670,32 +692,30 @@ async function applyOpToFirestore(op){
     const merged=renumberPeople(Array.from(byKey.values()));
     deletedIds=mergedDeleted;
     await setDoc(rosterRef,{people:merged,deletedIds:mergedDeleted,updatedAt:Date.now()});
-    for(const p of merged){
-      await setDoc(
-        doc(db,'public_birthdays',p.code),
-        {code:p.code,name:p.name,birthday:birthdayValue(p.birthday)||null,updatedAt:Date.now()},
-        {merge:false}
-      ).catch(()=>{});
-    }
+    syncPublicBirthdays(isAdmin).catch(()=>{});
   }
 }
 async function flushOfflineQueue(){
   if(isSyncingQueue||isGuest||!currentUser||!navigator.onLine)return;
   const queue=readQueue();
   if(!queue.length)return;
+  const ordered=[
+    ...queue.filter(q=>q.type==='save_roster'),
+    ...queue.filter(q=>q.type!=='save_roster')
+  ];
   isSyncingQueue=true;
   renderSyncBadge();
   try{
     const remaining=[];
-    for(let i=0;i<queue.length;i++){
-      const op=queue[i];
+    for(let i=0;i<ordered.length;i++){
+      const op=ordered[i];
       try{
         await applyOpToFirestore(op);
       }catch(e){
         if(e?.code==='permission-denied'){
           remaining.push(op);
         }else{
-          remaining.push(op,...queue.slice(i+1));
+          remaining.push(op,...ordered.slice(i+1));
           break;
         }
       }
@@ -812,7 +832,14 @@ function syncAllViews(){
 
 async function loadData(){
   if(!currentUser)return;
+  const hasSnapshot=loadOfflineSnapshot();
+  if(hasSnapshot)syncAllViews();
+
   if(isGuest){
+    if(!navigator.onLine){
+      renderSyncBadge();
+      return;
+    }
     unsubscribePublicBirthdays?.();
     unsubscribePublicBirthdays=onSnapshot(
       collection(db,'public_birthdays'),
@@ -834,6 +861,7 @@ async function loadData(){
         list.sort((a,b)=>(Number(a.code)||0)-(Number(b.code)||0));
         if(list.length){
           people=list;
+          saveOfflineSnapshot();
           syncAllViews();
         }
       },
@@ -841,6 +869,13 @@ async function loadData(){
         console.error('public_birthdays snapshot error:',error);
       }
     );
+    return;
+  }
+
+  if(!navigator.onLine){
+    if(!hasSnapshot)people=renumberPeople(initialNames.map(name=>({name})));
+    syncAllViews();
+    renderSyncBadge();
     return;
   }
 
@@ -901,12 +936,14 @@ async function loadData(){
       attendance=remoteAttendance;
     }
     saveOfflineSnapshot();
+    syncAllViews();
   }catch(_){
     const loaded=loadOfflineSnapshot();
     if(!loaded)people=renumberPeople(initialNames.map(name=>({name})));
+    syncAllViews();
     renderSyncBadge();
+    message('وضع أوفلاين: يتم عرض آخر بيانات محفوظة على الجهاز.',false,'app');
   }
-  syncAllViews();
 }
 
 async function syncPublicBirthdays(cleanOrphans=false){
@@ -951,12 +988,9 @@ async function saveRoster(){
   }
   try{
     await setDoc(doc(db,'settings','roster'),{people,deletedIds,updatedAt:Date.now()},{merge:true});
-    try{
-      await syncPublicBirthdays(isAdmin);
-    }catch(syncErr){
+    syncPublicBirthdays(isAdmin).catch((syncErr)=>{
       console.warn('syncPublicBirthdays error:',syncErr);
-      message(`تم حفظ الكشف لكن تعذرت مزامنة أعياد الميلاد للزوار: ${err(syncErr)}`,true,'app');
-    }
+    });
   }catch(_){
     enqueueOp({type:'save_roster',people,deletedIds});
   }
@@ -1469,7 +1503,12 @@ $('requestAccessBtn').onclick=async()=>{
 };
 
 $('guestBtn').onclick=async()=>{busy(true);try{await signInAnonymously(auth);}catch(x){message(err(x),true,'auth');}finally{busy(false);}};
-$('topLogoutBtn').onclick=async()=>{try{await signOut(auth);}catch(x){message(err(x),true,'app');}};
+$('topLogoutBtn').onclick=async()=>{
+  try{
+    localStorage.removeItem(OFFLINE_ROLE_KEY);
+    await signOut(auth);
+  }catch(x){message(err(x),true,'app');}
+};
 $('customMeeting').oninput=()=>{
   try{localStorage.setItem(CUSTOM_MEETING_KEY,$('customMeeting').value);}catch(_){}
 };
@@ -1552,42 +1591,79 @@ onAuthStateChanged(auth,async user=>{
     isAdmin=false;canAdd=false;
     syncRadarActor(null);
     $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
-    applyGuestView();await loadData();return;
+    applyGuestView();
+    loadOfflineSnapshot();
+    syncAllViews();
+    loadData().catch(()=>{});
+    return;
   }
-  const email=normalizeEmail(user.email);let emailRole=null;
-  if(email){try{const rSnap=await getDoc(doc(db,'email_roles',email));if(rSnap.exists())emailRole=rSnap.data().role||null;}catch(_){}}
-  isAdmin=email===normalizeEmail(ADMIN_EMAIL)||emailRole==='admin';
+  const email=normalizeEmail(user.email);
+  const cachedRole=loadRoleCache(email,user.uid);
+  let emailRole=null;
+  let roleFetchOk=false;
+  if(email&&navigator.onLine){
+    try{
+      const rSnap=await getDoc(doc(db,'email_roles',email));
+      if(rSnap.exists())emailRole=rSnap.data().role||null;
+      roleFetchOk=true;
+    }catch(_){}
+  }
   let hasExtra=false;
-  try{const uSnap=await getDoc(doc(db,'users',user.uid));const role=uSnap.exists()?uSnap.data().role:null;hasExtra=emailRole==='editor'||role==='editor'||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);}catch(_){}
-  canAdd=isAdmin||hasExtra;
+  if(navigator.onLine){
+    try{
+      const uSnap=await getDoc(doc(db,'users',user.uid));
+      const role=uSnap.exists()?uSnap.data().role:null;
+      hasExtra=emailRole==='editor'||role==='editor'||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);
+      roleFetchOk=true;
+    }catch(_){}
+  }
+  if(roleFetchOk){
+    isAdmin=email===normalizeEmail(ADMIN_EMAIL)||emailRole==='admin';
+    canAdd=isAdmin||hasExtra;
+    saveRoleCache(email,user.uid,isAdmin,canAdd);
+  }else if(cachedRole){
+    isAdmin=Boolean(cachedRole.isAdmin);
+    canAdd=Boolean(cachedRole.canAdd);
+  }else{
+    isAdmin=email===normalizeEmail(ADMIN_EMAIL);
+    canAdd=isAdmin||EXTRA_EDITORS.map(x=>normalizeEmail(x)).includes(email);
+  }
   syncRadarActor(user);
   $('authCard').classList.add('hidden');$('topLogoutBtn').classList.remove('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
   $('addCard').classList.toggle('hidden',!canAdd);$('adminCard').classList.toggle('hidden',!isAdmin);
   applyGuestView();syncMobileSections(false);
   loadOfflineSnapshot();
   syncAllViews();
-  if(navigator.onLine&&readQueue().length){
-    await flushOfflineQueue();
-    await loadData();
+  if(navigator.onLine){
+    if(readQueue().length){
+      await flushOfflineQueue();
+    }
+    loadData().catch(()=>{});
+    if(canAdd){
+      syncPublicBirthdays(isAdmin).catch((e)=>{
+        console.warn('auto syncPublicBirthdays failed:',e);
+        message(`تعذرت المزامنة التلقائية لأعياد الميلاد: ${err(e)}`,true,'app');
+      });
+    }
+    if(isAdmin){
+      renderUsers().catch(()=>{});
+      unsubscribeUsers=onSnapshot(collection(db,'users'),()=>renderUsers());
+      unsubscribeEmailRoles=onSnapshot(collection(db,'email_roles'),()=>renderEmailRoles());
+      unsubscribeAccessRequests=onSnapshot(collection(db,'access_requests'),snap=>renderAccessRequests(snap),e=>{if($('accessRequestList'))$('accessRequestList').textContent=err(e);});
+    }
   }else{
-    await loadData();
     renderSyncBadge();
-  }
-  if(canAdd&&navigator.onLine){
-    syncPublicBirthdays(isAdmin).catch((e)=>{
-      console.warn('auto syncPublicBirthdays failed:',e);
-      message(`تعذرت المزامنة التلقائية لأعياد الميلاد: ${err(e)}`,true,'app');
-    });
-  }
-  if(isAdmin&&navigator.onLine){
-    await renderUsers();
-    unsubscribeUsers=onSnapshot(collection(db,'users'),()=>renderUsers());
-    unsubscribeEmailRoles=onSnapshot(collection(db,'email_roles'),()=>renderEmailRoles());
-    unsubscribeAccessRequests=onSnapshot(collection(db,'access_requests'),snap=>renderAccessRequests(snap),e=>{if($('accessRequestList'))$('accessRequestList').textContent=err(e);});
+    message('وضع أوفلاين: يتم عرض آخر بيانات محفوظة وسيُزامن تلقائيًا عند عودة النت.',false,'app');
   }
 });
 
-if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});}
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('./sw.js',{scope:'./'}).then((reg)=>{
+      if(reg.waiting)reg.waiting.postMessage({type:'SKIP_WAITING'});
+    }).catch(()=>{});
+  });
+}
 </script>
 <script type="module" src="./servant-radar.js"></script>
 </body>
