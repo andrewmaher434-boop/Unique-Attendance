@@ -1,4 +1,4 @@
-const CACHE_NAME = 'attendance-pwa-v4';
+const CACHE_NAME = 'attendance-pwa-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,12 @@ const ASSETS = [
   './1.png',
   './servant-radar.js'
 ];
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -45,7 +51,10 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(async () => {
+          const cached = await caches.match(req, { ignoreSearch: true });
+          return cached || caches.match('./index.html');
+        })
     );
     return;
   }
@@ -59,6 +68,6 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req, { ignoreSearch: true }))
   );
 });
